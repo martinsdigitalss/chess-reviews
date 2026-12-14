@@ -24,7 +24,7 @@ const SKILL_PRESETS = [
 function statusText(game: Chess): string {
   if (game.isCheckmate()) return `${game.turn() === 'w' ? 'Black' : 'White'} wins by checkmate`;
   if (game.isStalemate()) return 'Draw by stalemate';
-  if (game.isInsufficientMaterial()) return 'Draw â€” insufficient material';
+  if (game.isInsufficientMaterial()) return 'Draw - insufficient material';
   if (game.isThreefoldRepetition()) return 'Draw by repetition';
   if (game.isDraw()) return 'Draw';
   if (game.inCheck()) return `${game.turn() === 'w' ? 'White' : 'Black'} is in check`;
@@ -168,7 +168,7 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
             <span className="toolbar-label">White bot</span>
             <select value={whiteSkill} onChange={(e) => setWhiteSkill(Number(e.target.value))}>
               {SKILL_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>{p.label} Â· {p.value}</option>
+                <option key={p.value} value={p.value}>{p.label}  |  {p.value}</option>
               ))}
             </select>
           </div>
@@ -176,7 +176,7 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
             <span className="toolbar-label">Black bot</span>
             <select value={blackSkill} onChange={(e) => setBlackSkill(Number(e.target.value))}>
               {SKILL_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>{p.label} Â· {p.value}</option>
+                <option key={p.value} value={p.value}>{p.label}  |  {p.value}</option>
               ))}
             </select>
           </div>
@@ -198,8 +198,8 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
 
         <div className={`mode-status ${gameOver ? 'tone-good' : 'tone-normal'}`}>
           <span className="status-dot" />
-          {engineError ? `Engine error: ${engineError}` : !engineReady ? 'Loading Stockfish 19â€¦' : statusText(gameRef.current)}
-          {thinkingSide && <span className="thinking-dots"> {thinkingSide} thinkingâ€¦</span>}
+          {engineError ? `Engine error: ${engineError}` : !engineReady ? 'Loading Stockfish 19...' : statusText(gameRef.current)}
+          {thinkingSide && <span className="thinking-dots"> {thinkingSide} thinking...</span>}
         </div>
 
         <div className="board-row">
@@ -217,7 +217,7 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
 
       <aside className="mode-side">
         <div className="side-card">
-          <h3>Moves</h3>
+          <h3>Move List</h3>
           <div className="move-list" ref={moveListRef}>
             {history.length === 0 ? <p className="muted">No moves yet. Press Start.</p> : history.map((san, index) => (
               <span key={index} className={`move-chip ${index === history.length - 1 ? 'latest' : ''}`}>
@@ -241,5 +241,6 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
 }
 
 export default BotVsBot;
+
 
 

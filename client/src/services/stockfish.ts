@@ -4,7 +4,7 @@ import { classifyMove, moveAccuracy, winProbForColor } from '../utils/evalMath';
 
 /**
  * Stockfish 19 (lite, single-threaded WASM build) served from /public.
- * Loaded as a CLASSIC Web Worker — the engine script uses importScripts,
+ * Loaded as a CLASSIC Web Worker - the engine script uses importScripts,
  * so module workers do not work.
  */
 export const ENGINE_WORKER_URL = '/stockfish/stockfish-19-lite-single.js';

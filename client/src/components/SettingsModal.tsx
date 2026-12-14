@@ -1,4 +1,4 @@
-﻿
+
 import { ANALYSIS_DEPTHS, type AnalysisDepth, type AppSettings } from '../types/chess';
 import { BOARD_THEMES, PIECE_SETS, pieceImageUrl } from '../constants/pieces';
 
@@ -11,7 +11,7 @@ interface SettingsModalProps {
 
 function PiecePreview({ settings }: { settings: AppSettings }) {
   if (settings.pieceSet === 'default') {
-    return <span className="piece-set-default">â™ž â™›</span>;
+    return <span className="piece-set-default">N Q</span>;
   }
   return (
     <span className="piece-set-preview">
@@ -28,7 +28,7 @@ export function SettingsModal({ settings, onChange, onReset, onClose }: Settings
         <div className="modal-header">
           <h2>Settings</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close settings">
-            âœ•
+            X
           </button>
         </div>
 
@@ -95,8 +95,8 @@ export function SettingsModal({ settings, onChange, onReset, onClose }: Settings
               />
               <small>
                 Use <code>{'{piece}'}</code> where the piece code goes: <code>wK</code>, <code>wQ</code>,{' '}
-                <code>wR</code>, <code>wB</code>, <code>wN</code>, <code>wP</code>, <code>bK</code> â€¦{' '}
-                <code>bP</code>. Select â€œCustom URLâ€ above to use it.
+                <code>wR</code>, <code>wB</code>, <code>wN</code>, <code>wP</code>, <code>bK</code> ...{' '}
+                <code>bP</code>. Select "Custom URL" above to use it.
               </small>
             </label>
           </section>
@@ -104,7 +104,7 @@ export function SettingsModal({ settings, onChange, onReset, onClose }: Settings
           <section className="settings-section">
             <h3>Analysis strength</h3>
             <p className="settings-hint">
-              Higher depth is more accurate but takes longer. â€œStandardâ€ is a good balance.
+              Higher depth is more accurate but takes longer. "Standard" is a good balance.
             </p>
             <div className="depth-options">
               {(Object.keys(ANALYSIS_DEPTHS) as AnalysisDepth[]).map((depthKey) => {
@@ -119,7 +119,7 @@ export function SettingsModal({ settings, onChange, onReset, onClose }: Settings
                     />
                     <span className="depth-option-label">{option.label}</span>
                     <span className="depth-option-hint">
-                      depth {option.depth} Â· {option.hint}
+                      depth {option.depth}  |  {option.hint}
                     </span>
                   </label>
                 );

@@ -29,11 +29,11 @@ function computeStatus(game: Chess, humanColor: HumanColor, thinking: boolean): 
   if (game.isCheckmate()) {
     const matedColor = game.turn() === 'w' ? 'white' : 'black';
     return matedColor === humanColor
-      ? { text: 'Checkmate â€” you lost', tone: 'bad' }
-      : { text: 'Checkmate â€” you won!', tone: 'good' };
+      ? { text: 'Checkmate - you lost', tone: 'bad' }
+      : { text: 'Checkmate - you won!', tone: 'good' };
   }
   if (game.isStalemate()) return { text: 'Draw by stalemate', tone: 'normal' };
-  if (game.isInsufficientMaterial()) return { text: 'Draw â€” insufficient material', tone: 'normal' };
+  if (game.isInsufficientMaterial()) return { text: 'Draw - insufficient material', tone: 'normal' };
   if (game.isThreefoldRepetition()) return { text: 'Draw by repetition', tone: 'normal' };
   if (game.isDraw()) return { text: 'Draw', tone: 'normal' };
 
@@ -42,7 +42,7 @@ function computeStatus(game: Chess, humanColor: HumanColor, thinking: boolean): 
     return humanTurn ? { text: 'You are in check!', tone: 'bad' } : { text: 'Bot is in check', tone: 'good' };
   }
   if (humanTurn) return { text: 'Your move', tone: 'normal' };
-  return thinking ? { text: 'Bot is thinkingâ€¦', tone: 'normal' } : { text: 'Bot to move', tone: 'normal' };
+  return thinking ? { text: 'Bot is thinking...', tone: 'normal' } : { text: 'Bot to move', tone: 'normal' };
 }
 
 export function PlayBot({ settings, boardWidth }: PlayBotProps) {
@@ -263,7 +263,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
             <select value={skill} onChange={(event) => setSkill(Number(event.target.value))}>
               {SKILL_PRESETS.map((preset) => (
                 <option key={preset.value} value={preset.value}>
-                  {preset.label} Â· level {preset.value}
+                  {preset.label}  |  level {preset.value}
                 </option>
               ))}
             </select>
@@ -276,8 +276,8 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 
         <div className={`mode-status tone-${status.tone}`}>
           <span className="status-dot" />
-          {engineError ? `Engine error: ${engineError}` : !engineReady ? 'Loading Stockfish 19â€¦' : status.text}
-          {thinking && <span className="thinking-dots">â—â—â—</span>}
+          {engineError ? `Engine error: ${engineError}` : !engineReady ? 'Loading Stockfish 19...' : status.text}
+          {thinking && <span className="thinking-dots">***</span>}
         </div>
 
         <div className="board-row">
@@ -299,7 +299,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 
       <aside className="mode-side">
         <div className="side-card">
-          <h3>Moves</h3>
+          <h3>Move List</h3>
           <div className="move-list" ref={moveListRef}>
             {history.length === 0 ? (
               <p className="muted">No moves yet.</p>
@@ -339,6 +339,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 }
 
 export default PlayBot;
+
 
 
 

@@ -22,7 +22,7 @@ export function winProbForColor(evaluation: EvalSnapshot, color: PieceColor): nu
 
 /** Signed White-POV evaluation for display, e.g. "+1.3", "-0.4", "M3", "-M2". */
 export function formatEvaluation(evaluation: EvalSnapshot | null | undefined): string {
-  if (!evaluation) return '—';
+  if (!evaluation) return '-';
   if (evaluation.mate !== null) {
     return `${evaluation.mate > 0 ? '' : '-'}M${Math.abs(evaluation.mate)}`;
   }

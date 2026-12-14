@@ -9,10 +9,10 @@ import { SettingsModal } from './components/SettingsModal';
 
 type Mode = 'review' | 'play' | 'bots';
 
-const MODES: { id: Mode; label: string; icon: string }[] = [
-  { id: 'review', label: 'Review games', icon: '📋' },
-  { id: 'play', label: 'Play vs bot', icon: '🤖' },
-  { id: 'bots', label: 'Bot vs bot', icon: '⚔️' },
+const MODES: { id: Mode; label: string }[] = [
+  { id: 'review', label: 'Review Games' },
+  { id: 'play', label: 'Play vs Bot' },
+  { id: 'bots', label: 'Bot vs Bot' },
 ];
 
 export default function App() {
@@ -28,8 +28,8 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand" onClick={() => setMode('review')} role="button" tabIndex={0}>
-            <span className="brand-icon">♟</span>
-            <span className="brand-name">chess<span className="brand-accent">review</span></span>
+            <span className="brand-icon">CR</span>
+            <span className="brand-name">Chess<span className="brand-accent">Review</span></span>
           </div>
 
           <nav className="mode-nav" aria-label="Mode">
@@ -39,7 +39,6 @@ export default function App() {
                 className={`mode-tab ${mode === m.id ? 'active' : ''}`}
                 onClick={() => setMode(m.id)}
               >
-                <span className="mode-tab-icon">{m.icon}</span>
                 <span className="mode-tab-label">{m.label}</span>
               </button>
             ))}
@@ -47,7 +46,6 @@ export default function App() {
 
           <div className="topbar-actions">
             <button className="btn btn-ghost settings-btn" onClick={() => setSettingsOpen(true)} title="Settings">
-              <span className="gear">⚙</span>
               <span className="settings-btn-text">Settings</span>
             </button>
           </div>
@@ -62,7 +60,7 @@ export default function App() {
 
       <footer className="footer">
         <span>Powered by <strong>Stockfish 19</strong> (runs in your browser)</span>
-        <span className="footer-dot">·</span>
+        <span className="footer-dot">|</span>
         <span>Game data from <strong>chess.com</strong> public API</span>
       </footer>
 

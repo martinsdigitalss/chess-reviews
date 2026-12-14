@@ -1,4 +1,4 @@
-﻿
+
 import type { EvalSnapshot } from '../types/chess';
 import { formatEvaluation, whiteWinProbability } from '../utils/evalMath';
 
@@ -23,7 +23,7 @@ export function EvalBar({ evaluation, height, orientation = 'white', thinking = 
   return (
     <div className="eval-bar-wrap" style={{ height }} title="Stockfish evaluation">
       <span className="eval-bar-score" style={{ color: labelColor }}>
-        {thinking ? 'â€¦' : label}
+        {thinking ? '...' : label}
       </span>
       <div className={`eval-bar ${thinking ? 'eval-bar-thinking' : ''}`} role="img" aria-label={`Evaluation ${label}`}>
         <div

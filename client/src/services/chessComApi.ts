@@ -1,4 +1,4 @@
-﻿import type { ChessComPlayer, ChessComGame, GameWithMeta } from '../types/chess';
+import type { ChessComPlayer, ChessComGame, GameWithMeta } from '../types/chess';
 
 const API_ROOT = 'https://api.chess.com/pub';
 
@@ -33,7 +33,7 @@ export function sanitizeUsername(input: string): string {
 /**
  * Try the chess.com public API directly first (it supports CORS), then fall
  * back to the local Express proxy. This means the app works even if the
- * local server is not running â€” the proxy is only a safety net.
+ * local server is not running - the proxy is only a safety net.
  */
 async function requestJson<T>(path: string): Promise<T> {
   const attempts = [`${API_ROOT}${path}`, `/api${path}`];
@@ -124,7 +124,7 @@ export async function fetchAllGamesWithMeta(
     try {
       const games = await fetchGamesByArchive(archiveUrl);
       for (const game of games) {
-        // Skip variants (960, bughouse, etc.) â€” the review board assumes standard chess.
+        // Skip variants (960, bughouse, etc.) - the review board assumes standard chess.
         if (game.rules && game.rules !== 'chess') continue;
         allGames.push({ ...game, archiveUrl, month, year });
       }
