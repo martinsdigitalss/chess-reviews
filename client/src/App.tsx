@@ -20,8 +20,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { settings, update, reset } = useSettings();
 
-  // Board width: leave room for eval bar + padding on small screens.
-  const boardWidth = useBoardWidth(520, 280, 96);
+  // Board width: responsive to container, with max/min bounds.
+  const boardWidth = useBoardWidth(520, 280);
 
   return (
     <div className="app">

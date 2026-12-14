@@ -8,7 +8,7 @@ import { EvalBar } from './EvalBar';
 
 interface BotVsBotProps {
   settings: AppSettings;
-  boardWidth: number;
+  boardWidth: { width: number; ref: React.RefObject<HTMLDivElement> };
 }
 
 const SKILL_PRESETS = [
@@ -202,11 +202,11 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
           {thinkingSide && <span className="thinking-dots"> {thinkingSide} thinking...</span>}
         </div>
 
-        <div className="board-row">
-          <EvalBar evaluation={evaluation} height={boardWidth} orientation="white" thinking={!!thinkingSide} />
+        <div className="board-row" ref={boardWidth.ref}>
+          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation="white" thinking={!!thinkingSide} />
           <ChessBoard
             fen={fen}
-            boardWidth={boardWidth}
+            boardWidth={boardWidth.width}
             orientation="white"
             settings={settings}
             draggable={false}

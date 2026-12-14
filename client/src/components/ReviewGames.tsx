@@ -10,9 +10,9 @@ import { formatEvaluation } from '../utils/evalMath';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
 
-interface ReviewGamesProps {
-  settings: AppSettings;
-  boardWidth: number;
+interface BoardSize {
+  width: number;
+  ref: React.RefObject<HTMLDivElement>;
 }
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -41,7 +41,7 @@ function classificationClass(c: AnalysisResult['classification']): string {
   return `class-${c}`;
 }
 
-export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
+export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; boardWidth: BoardSize }) {
   const [usernameInput, setUsernameInput] = useState('');
   const [player, setPlayer] = useState<ChessComPlayer | null>(null);
   const [games, setGames] = useState<GameWithMeta[]>([]);
@@ -356,11 +356,11 @@ export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
               </div>
             </div>
 
-            <div className="board-row">
-              <EvalBar evaluation={displayEval} height={boardWidth} orientation={playerColor} thinking={analyzing && !analysis} />
+            <div className="board-row" ref={boardWidth.ref}>
+              <EvalBar evaluation={displayEval} height={boardWidth.width} orientation={playerColor} thinking={analyzing && !analysis} />
               <ChessBoard
                 fen={currentFen}
-                boardWidth={boardWidth}
+                boardWidth={boardWidth.width}
                 orientation={playerColor}
                 settings={settings}
                 lastMove={currentLastMove}

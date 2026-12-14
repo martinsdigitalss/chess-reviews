@@ -10,7 +10,7 @@ import { EvalBar } from './EvalBar';
 
 interface PlayBotProps {
   settings: AppSettings;
-  boardWidth: number;
+  boardWidth: { width: number; ref: React.RefObject<HTMLDivElement> };
 }
 
 type HumanColor = 'white' | 'black';
@@ -280,11 +280,11 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
           {thinking && <span className="thinking-dots">***</span>}
         </div>
 
-        <div className="board-row">
-          <EvalBar evaluation={evaluation} height={boardWidth} orientation={orientation} thinking={thinking} />
+        <div className="board-row" ref={boardWidth.ref}>
+          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation={orientation} thinking={thinking} />
           <ChessBoard
             fen={fen}
-            boardWidth={boardWidth}
+            boardWidth={boardWidth.width}
             orientation={orientation}
             settings={settings}
             lastMove={lastMove}

@@ -1,20 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-/** Board width that fits the viewport (max 480px). */
-export function useBoardWidth(maxWidth = 480, minWidth = 260, reserved = 48): number {
-  const compute = () => {
-    const available = typeof window === 'undefined' ? maxWidth : window.innerWidth - reserved;
-    return Math.max(minWidth, Math.min(maxWidth, available));
-  };
+interface BoardSize {
+  width: number;
+  ref: React.RefObject<HTMLDivElement>;
+}
 
-  const [width, setWidth] = useState(compute);
+/**
+ * Hook that returns the width of the container element.
+ * The board will size itself to fill the available space in the center column.
+ */
+export function useBoardWidth(maxWidth = 520, minWidth = 280): BoardSize {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(maxWidth);
 
   useEffect(() => {
-    const onResize = () => setWidth(compute());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const containerWidth = entry.contentRect.width;
+        // Leave small gap for eval bar (28px) + gap (12px) = 40px
+        const available = containerWidth - 40;
+        const clamped = Math.max(minWidth, Math.min(maxWidth, available));
+        setWidth(clamped);
+      }
+    });
 
-  return width;
+    if (ref.current) {
+      resizeObserver.observe(ref.current);
+    }
+    return () => resizeObserver.disconnect();
+  }, [maxWidth, minWidth]);
+
+  return { width, ref };
 }
