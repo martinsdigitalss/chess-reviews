@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 type Square = string;
 type CustomSquareStyles = Record<string, Record<string, string | number>>;
@@ -332,7 +332,7 @@ export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
                   <span className={`result-pill ${badge.className}`}>{badge.label}</span>
                   <span className="game-row-main">
                     <span className="game-opponent">{opponent.username} <span className="muted">({oppRating})</span></span>
-                    <span className="game-meta muted small">{game.time_class}  |  {formatTimeControl(game.time_control)}  |  {formatDate(game.end_time)}</span>
+                    <span className="game-meta muted small">{game.time_class} • {formatTimeControl(game.time_control)} • {formatDate(game.end_time)}</span>
                   </span>
                   <span className="game-rating mono">{myRating}</span>
                 </button>
@@ -352,7 +352,7 @@ export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
                 <span className={playerColor === 'black' ? 'me' : ''}>{selectedGame.black.username} <span className="muted">({selectedGame.black.rating})</span></span>
               </div>
               <div className="review-game-meta muted small">
-                {selectedGame.time_class}  |  {formatTimeControl(selectedGame.time_control)}  |  {formatDate(selectedGame.end_time)}
+                {selectedGame.time_class} • {formatTimeControl(selectedGame.time_control)} • {formatDate(selectedGame.end_time)}
               </div>
             </div>
 
@@ -371,13 +371,14 @@ export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
 
             <div className="playback-bar">
               <div className="playback-buttons">
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(0); }} disabled={plyIndex === 0} title="Go to first move" aria-label="Go to first move">|&lt;</button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex - 1); }} disabled={plyIndex === 0} title="Previous move" aria-label="Previous move">&lt;</button>
+                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(0); }} disabled={plyIndex === 0} title="Go to first move" aria-label="Go to first move"><span className="player-icon icon-first" /></button>
+                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex - 1); }} disabled={plyIndex === 0} title="Previous move" aria-label="Previous move"><span className="player-icon icon-previous" /></button>
                 <button className="player-btn player-btn-play" onClick={togglePlay} title={isPlaying ? 'Pause autoplay' : 'Play moves automatically'} aria-label={isPlaying ? 'Pause autoplay' : 'Play moves automatically'}>
-                  {isPlaying ? 'Pause' : 'Play'}
+                  <span className="player-icon" style={{maskImage: isPlaying ? "var(--svg-icon-pause)" : "var(--svg-icon-play)", WebkitMaskImage: isPlaying ? "var(--svg-icon-pause)" : "var(--svg-icon-play)"}} />
+                  <span>{isPlaying ? 'Pause' : 'Play'}</span>
                 </button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex + 1); }} disabled={plyIndex >= positions.length - 1} title="Next move" aria-label="Next move">&gt;</button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(positions.length - 1); }} disabled={plyIndex >= positions.length - 1} title="Go to last move" aria-label="Go to last move">&gt;|</button>
+                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex + 1); }} disabled={plyIndex >= positions.length - 1} title="Next move" aria-label="Next move"><span className="player-icon icon-next" /></button>
+                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(positions.length - 1); }} disabled={plyIndex >= positions.length - 1} title="Go to last move" aria-label="Go to last move"><span className="player-icon icon-last" /></button>
               </div>
               <div className="playback-scrub">
                 <span className="playback-time">Move {plyIndex} of {positions.length - 1}</span>
@@ -504,5 +505,7 @@ export function ReviewGames({ settings, boardWidth }: ReviewGamesProps) {
 }
 
 export default ReviewGames;
+
+
 
 
