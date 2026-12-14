@@ -9,6 +9,7 @@ import { parsePGN, getPlayerColor, getPlayerResult, formatDate, formatTimeContro
 import { formatEvaluation } from '../utils/evalMath';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
+import { getOpeningInfo, getConfidenceLabel, getConfidenceColor } from '../utils/openingBook';
 
 interface BoardSize {
   width: number;
@@ -39,6 +40,27 @@ function classificationSymbol(c: AnalysisResult['classification']): string {
 
 function classificationClass(c: AnalysisResult['classification']): string {
   return `class-${c}`;
+}
+
+// Opening badge component - shows progressive opening identification
+function OpeningBadge({ eco, movesPlayed }: { eco?: string; movesPlayed: number }) {
+  const opening = getOpeningInfo(eco, movesPlayed);
+  const label = getConfidenceLabel(opening.confidence);
+  const color = getConfidenceColor(opening.confidence);
+
+  if (!eco) return null;
+
+  return (
+    <div className="opening-badge" style={{ borderColor: color }}>
+      <span className="opening-badge-label" style={{ color }}>
+        {label}
+      </span>
+      <span className="opening-badge-name">{opening.name}</span>
+      {opening.eco && (
+        <span className="opening-badge-eco">ECO {opening.eco}</span>
+      )}
+    </div>
+  );
 }
 
 export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; boardWidth: BoardSize }) {
@@ -434,7 +456,15 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
 
       <div className="review-right">
         <div className="side-card moves-card">
-          <h3>Move List</h3>
+          <div className="move-list-header">
+            <h3>Move List</h3>
+            {selectedGame && (
+              <OpeningBadge
+                eco={selectedGame.eco}
+                movesPlayed={plyIndex}
+              />
+            )}
+          </div>
           <div className="review-move-list" ref={moveListRef}>
             {!parsed && <p className="muted">No game selected.</p>}
             {parsed && movesVerbose.map((move, i) => {
