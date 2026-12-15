@@ -74,9 +74,10 @@ export function ChessBoard({
 
   // Clear, high-contrast board notation (a-h, 1-8) so coordinates are easy to read.
   const notationStyle = useMemo<Record<string, string | number>>(() => ({
-    fontSize: '14px',
-    fontWeight: 800,
+    fontSize: '13px',
+    fontWeight: 900,
     color: '#e8e2d8',
+    letterSpacing: '0.5px',
   }), []);
 
   // react-chessboard v4 prop names
@@ -91,7 +92,7 @@ export function ChessBoard({
         onSquareClick={onSquareClick as any}
         customLightSquareStyle={{ backgroundColor: theme.light }}
         customDarkSquareStyle={{ backgroundColor: theme.dark }}
-        customBoardStyle={{ borderRadius: '8px', overflow: 'hidden' }}
+        customBoardStyle={{ borderRadius: '8px' }}
         customSquareStyles={mergedStyles as any}
         customPieces={customPieces as any}
         customArrows={customArrows as any}

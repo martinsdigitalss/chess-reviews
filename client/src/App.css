@@ -316,11 +316,13 @@ select option { background: #2b2926; color: var(--text); }
 .board-surface {
   position: relative;
   border-radius: 8px;
-  overflow: hidden;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
   flex-shrink: 0;
   background: #2b2926;
   line-height: 0;
+  /* Padding gives rank/file notation room to render without being clipped. */
+  padding: 6px;
+  box-sizing: border-box;
 }
 .board-overlay {
   position: absolute;
