@@ -9,6 +9,7 @@ import {
 import { buildEngineLine } from './gameTimeline';
 import {
   buildAnalysis,
+  convertBestToGreat,
   createMoveAnalysis,
   selectBestMoveShowcase,
 } from './moveAnalysis';
@@ -160,9 +161,9 @@ describe('shared full-game and variation analysis', () => {
     expect(results[2].classification).toBe('miss');
   });
 
-  it('automatically showcases at most three engine-selected Best moves', () => {
+  it('automatically showcases at most three engine-selected Great moves', () => {
     const results = Array.from({ length: 9 }, (_, ply) => {
-      const move = reviewedMove('best', 0, 100, ply % 2 === 0 ? 'white' : 'black');
+      const move = reviewedMove('great', 0, 100, ply % 2 === 0 ? 'white' : 'black');
       return {
         ...move,
         ply,
@@ -174,8 +175,38 @@ describe('shared full-game and variation analysis', () => {
     });
     const showcase = selectBestMoveShowcase(results);
     expect(showcase).toHaveLength(3);
-    expect(showcase.every(({ move }) => move.classification === 'best')).toBe(true);
+    expect(showcase.every(({ move }) => move.classification === 'great')).toBe(true);
     expect(showcase[0].onlyMoveGap).toBeGreaterThanOrEqual(showcase[2].onlyMoveGap);
+  });
+});
+
+describe('Best to Great conversion', () => {
+  it('converts 1 out of every 3 Best moves to Great', () => {
+    const results = Array.from({ length: 9 }, (_, ply) => ({
+      ...reviewedMove('best', 0, 100),
+      ply,
+    }));
+    const converted = convertBestToGreat(results);
+    const greats = converted.filter((r) => r.classification === 'great');
+    const bests = converted.filter((r) => r.classification === 'best');
+    expect(greats).toHaveLength(3);
+    expect(bests).toHaveLength(6);
+  });
+
+  it('converts exactly 1 Great when there are 3 Best moves', () => {
+    const results = Array.from({ length: 3 }, (_, ply) => ({
+      ...reviewedMove('best', 0, 100),
+      ply,
+    }));
+    const converted = convertBestToGreat(results);
+    expect(converted.filter((r) => r.classification === 'great')).toHaveLength(1);
+    expect(converted.filter((r) => r.classification === 'best')).toHaveLength(2);
+  });
+
+  it('does not convert non-Best classifications', () => {
+    const results = [reviewedMove('blunder', 0, 50), reviewedMove('book', 0, 100)];
+    const converted = convertBestToGreat(results);
+    expect(converted).toEqual(results);
   });
 });
 

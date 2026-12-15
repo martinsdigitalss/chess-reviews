@@ -148,13 +148,15 @@ export function convertBestToGreat(results: AnalysisResult[]): AnalysisResult[] 
 }
 
 /**
- * Select at most three genuinely Best moves for the Great Move Moments panel.
- * MultiPV choice gap is the primary signal; critical, tactical positions break
- * ties. Selection is deterministic and entirely engine/data driven.
+ * Select at most three Great moves for the Great Move Moments panel.
+ * These are Best moves that were automatically reclassified as Great
+ * (1 out of every 3). MultiPV choice gap is the primary signal; critical,
+ * tactical positions break ties. Selection is deterministic and entirely
+ * engine/data driven.
  */
 export function selectBestMoveShowcase(results: AnalysisResult[], limit = 3): ShowcaseMove[] {
   return results
-    .filter((move) => move.classification === 'best')
+    .filter((move) => move.classification === 'great')
     .map((move) => {
       const bestWin = winProbForColor(move.evalBefore, move.color);
       const alternative = move.evalBefore.alternatives?.[0];

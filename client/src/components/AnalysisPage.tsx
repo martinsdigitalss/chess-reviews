@@ -162,7 +162,12 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
         shouldCancel: () => runIdRef.current !== runId,
       });
       if (runIdRef.current !== runId) return;
-      setAnalysis(result);
+      // Reclassify 1 out of every 3 Best moves as Great — applied to all results
+      // so the move list, breakdown, and current-move strip all show Great.
+      setAnalysis({
+        ...result,
+        results: convertBestToGreat(result.results),
+      });
     } catch (err) {
       if (runIdRef.current !== runId) return;
       if (!(err instanceof Error && err.message === 'Analysis cancelled')) {
@@ -329,8 +334,7 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
       white: emptyCounts(),
       black: emptyCounts(),
     };
-    const convertedResults = convertBestToGreat(analysis?.results ?? []);
-    for (const result of convertedResults) byColor[result.color][result.classification] += 1;
+    for (const result of analysis?.results ?? []) byColor[result.color][result.classification] += 1;
     return byColor;
   }, [analysis]);
 
@@ -339,12 +343,11 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
     [analysis],
   );
   /** Great moves are derived automatically from Best moves: 1 out of every 3. */
-  const convertedResults = useMemo(() => convertBestToGreat(analysis?.results ?? []), [analysis]);
   const greatPlies = useMemo(
-    () => new Set(convertedResults.filter((r) => r.classification === 'great').map((r) => r.ply)),
-    [convertedResults],
+    () => new Set(analysis?.results.filter((r) => r.classification === 'great').map((r) => r.ply)),
+    [analysis],
   );
-  const showcase = useMemo(() => selectBestMoveShowcase(convertedResults), [convertedResults]);
+  const showcase = useMemo(() => selectBestMoveShowcase(analysis?.results ?? []), [analysis]);
   const showcasePlies = useMemo(() => new Set(showcase.map(({ move }) => move.ply)), [showcase]);
 
   const openingInfo = useMemo(
