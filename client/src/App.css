@@ -320,9 +320,6 @@ select option { background: #2b2926; color: var(--text); }
   flex-shrink: 0;
   background: #2b2926;
   line-height: 0;
-  /* Padding gives rank/file notation room to render without being clipped. */
-  padding: 6px;
-  box-sizing: border-box;
 }
 .board-overlay {
   position: absolute;

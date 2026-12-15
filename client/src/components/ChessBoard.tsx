@@ -2,6 +2,7 @@ import React, { useMemo, type ReactNode } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { AppSettings } from '../types/chess';
 import { BOARD_THEMES, pieceImageUrl } from '../constants/pieces';
+import { BoardCoordinates } from './BoardCoordinates';
 
 type Square = string;
 type Piece = string;
@@ -72,14 +73,6 @@ export function ChessBoard({
     return merged;
   }, [squareStyles, lastMove]);
 
-  // Clear, high-contrast board notation (a-h, 1-8) so coordinates are easy to read.
-  const notationStyle = useMemo<Record<string, string | number>>(() => ({
-    fontSize: '13px',
-    fontWeight: 900,
-    color: '#e8e2d8',
-    letterSpacing: '0.5px',
-  }), []);
-
   // react-chessboard v4 prop names
   return (
     <div className="board-surface" style={{ width: boardWidth }}>
@@ -96,10 +89,10 @@ export function ChessBoard({
         customSquareStyles={mergedStyles as any}
         customPieces={customPieces as any}
         customArrows={customArrows as any}
-        customNotationStyle={notationStyle}
         animationDuration={animationDuration}
-        showBoardNotation
+        showBoardNotation={false}
       />
+      <BoardCoordinates boardWidth={boardWidth} orientation={orientation} />
       {children ? <div className="board-overlay">{children}</div> : null}
     </div>
   );
