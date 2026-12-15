@@ -1,34 +1,77 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-interface BoardSize {
+export interface BoardSize {
   width: number;
-  ref: React.RefObject<HTMLDivElement>;
+  /** Callback ref: attach to the `.board-row` element that wraps the eval bar + board. */
+  ref: (node: HTMLDivElement | null) => void;
 }
 
 /**
- * Hook that returns the width of the container element.
- * The board will size itself to fill the available space in the center column.
+ * Sizes the chess board so it always fits inside `.board-row` next to the eval bar.
+ *
+ * Uses a callback ref + ResizeObserver so it works even when the board mounts
+ * later (e.g. after a game is selected) or when the user switches modes.
+ * The available width is measured from the real rendered eval bar and gap,
+ * so the board can never overflow its column and collide with the move list.
  */
-export function useBoardWidth(maxWidth = 520, minWidth = 280): BoardSize {
-  const ref = useRef<HTMLDivElement>(null);
+export function useBoardWidth(maxWidth = 600, minWidth = 220): BoardSize {
   const [width, setWidth] = useState(maxWidth);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const frameRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const containerWidth = entry.contentRect.width;
-        // Leave small gap for eval bar (28px) + gap (12px) = 40px
-        const available = containerWidth - 40;
-        const clamped = Math.max(minWidth, Math.min(maxWidth, available));
-        setWidth(clamped);
+  const ref = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+        observerRef.current = null;
       }
-    });
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      if (!node) return;
 
-    if (ref.current) {
-      resizeObserver.observe(ref.current);
-    }
-    return () => resizeObserver.disconnect();
-  }, [maxWidth, minWidth]);
+      const measure = () => {
+        const style = window.getComputedStyle(node);
+        const gap = parseFloat(style.columnGap || style.gap || '0') || 0;
+        const evalEl = node.querySelector<HTMLElement>('.eval-bar-wrap');
+        const evalWidth = evalEl ? evalEl.getBoundingClientRect().width : 0;
+        // clientWidth = content box width (excludes padding/border).
+        const containerWidth = node.clientWidth;
+        const available = Math.floor(containerWidth - evalWidth - gap);
+        if (available <= 0) return;
+
+        // Never exceed what the container can hold, even on very small screens.
+        const upper = Math.min(maxWidth, available);
+        const lower = Math.min(minWidth, upper);
+        const next = Math.max(lower, upper);
+        setWidth((prev) => (prev === next ? prev : next));
+      };
+
+      measure();
+
+      const observer = new ResizeObserver(() => {
+        if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+        frameRef.current = requestAnimationFrame(measure);
+      });
+      observer.observe(node);
+      if (node.parentElement) observer.observe(node.parentElement);
+      observerRef.current = observer;
+    },
+    [maxWidth, minWidth],
+  );
+
+  useEffect(
+    () => () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+    },
+    [],
+  );
 
   return { width, ref };
 }

@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 type Square = string;
 type CustomSquareStyles = Record<string, Record<string, string | number>>;
@@ -9,12 +9,10 @@ import { parsePGN, getPlayerColor, getPlayerResult, formatDate, formatTimeContro
 import { formatEvaluation } from '../utils/evalMath';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
-import { getOpeningInfo, getConfidenceLabel, getConfidenceColor } from '../utils/openingBook';
-
-interface BoardSize {
-  width: number;
-  ref: React.RefObject<HTMLDivElement>;
-}
+import { PlaybackControls } from './PlaybackControls';
+import { BoardIcon } from './Icons';
+import type { BoardSize } from '../hooks/useBoardWidth';
+import { getOpeningInfo, getConfidenceLabel } from '../utils/openingBook';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -29,9 +27,9 @@ function resultBadge(game: GameWithMeta, username: string): { label: string; cla
 function classificationSymbol(c: AnalysisResult['classification']): string {
   switch (c) {
     case 'brilliant': return '!!';
-    case 'best': return '*';
-    case 'excellent': return 'OK';
-    case 'good': return '*';
+    case 'best': return '★';
+    case 'excellent': return '✓';
+    case 'good': return '✓';
     case 'inaccuracy': return '?!';
     case 'mistake': return '?';
     case 'blunder': return '??';
@@ -42,23 +40,21 @@ function classificationClass(c: AnalysisResult['classification']): string {
   return `class-${c}`;
 }
 
-// Opening badge component - shows progressive opening identification
-function OpeningBadge({ eco, movesPlayed }: { eco?: string; movesPlayed: number }) {
-  const opening = getOpeningInfo(eco, movesPlayed);
+/** Progressive opening badge shown above the move list. */
+function OpeningBadge({ eco, ecoUrl, movesPlayed }: { eco?: string; ecoUrl?: string; movesPlayed: number }) {
+  const opening = getOpeningInfo(eco, movesPlayed, ecoUrl);
   const label = getConfidenceLabel(opening.confidence);
-  const color = getConfidenceColor(opening.confidence);
-
-  if (!eco) return null;
 
   return (
-    <div className="opening-badge" style={{ borderColor: color }}>
-      <span className="opening-badge-label" style={{ color }}>
-        {label}
-      </span>
-      <span className="opening-badge-name">{opening.name}</span>
-      {opening.eco && (
-        <span className="opening-badge-eco">ECO {opening.eco}</span>
-      )}
+    <div className="opening-panel" data-confidence={opening.confidence}>
+      <div className="opening-head">
+        <span className="opening-kicker">Opening</span>
+        <span className="opening-meta">
+          <span className="opening-confidence">{label}</span>
+          {opening.eco && <span className="opening-eco">{opening.eco}</span>}
+        </span>
+      </div>
+      <div className="opening-name" title={opening.name}>{opening.name}</div>
     </div>
   );
 }
@@ -120,7 +116,35 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
 
   const movesVerbose = useMemo(() => parsed?.chess.history({ verbose: true }) ?? [], [parsed]);
 
+  // Pair plies into move rows (White / Black) for the move list.
+  const moveRows = useMemo(() => {
+    const rows: { number: number; whiteIndex: number; blackIndex: number | null }[] = [];
+    for (let i = 0; i < movesVerbose.length; i += 2) {
+      rows.push({
+        number: i / 2 + 1,
+        whiteIndex: i,
+        blackIndex: i + 1 < movesVerbose.length ? i + 1 : null,
+      });
+    }
+    return rows;
+  }, [movesVerbose]);
+
+  // Resolve opening source: prefer PGN headers (ECO + ECOUrl), fall back to game.eco.
+  const openingSource = useMemo(() => {
+    if (!selectedGame) return null;
+    const headerEco = parsed?.headers.ECO?.trim();
+    const headerUrl = parsed?.headers.ECOUrl?.trim();
+    const rawGameEco = selectedGame.eco?.trim();
+    const validGameEco = rawGameEco && /^[A-E]\d{2}$/i.test(rawGameEco) ? rawGameEco : undefined;
+    const rawGameUrl = rawGameEco && /openings\//i.test(rawGameEco) ? rawGameEco : undefined;
+    return {
+      eco: headerEco || validGameEco,
+      url: headerUrl || rawGameUrl,
+    };
+  }, [selectedGame, parsed]);
+
   const currentFen = positions[Math.min(plyIndex, positions.length - 1)] ?? START_FEN;
+  const totalPlies = positions.length - 1;
 
   const currentLastMove = useMemo<[Square, Square] | null>(() => {
     if (plyIndex <= 0 || !movesVerbose[plyIndex - 1]) return null;
@@ -175,13 +199,21 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
     };
   }, [currentFen, engineReady, analysis, selectedGame]);
 
-  // Scroll move list to active move
+  // Keep the active move visible inside the move list without scrolling the page.
   useEffect(() => {
-    const el = moveListRef.current?.querySelector('[data-active="true"]');
-    if (el && 'scrollIntoView' in el) {
-      (el as HTMLElement).scrollIntoView({ block: 'nearest' });
+    const container = moveListRef.current;
+    if (!container) return;
+    const el = container.querySelector<HTMLElement>('[data-active="true"]');
+    if (!el) return;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const pad = 14;
+    if (eRect.top < cRect.top + pad) {
+      container.scrollTop -= cRect.top + pad - eRect.top;
+    } else if (eRect.bottom > cRect.bottom - pad) {
+      container.scrollTop += eRect.bottom - cRect.bottom + pad;
     }
-  }, [plyIndex]);
+  }, [plyIndex, selectedGame]);
 
   const loadPlayer = useCallback(async () => {
     const name = sanitizeUsername(usernameInput);
@@ -259,37 +291,83 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
     }
   }, [parsed, engineReady, analyzing, settings.analysisDepth, movesVerbose.length]);
 
-  const goToPly = (ply: number) => {
-    setPlyIndex(Math.max(0, Math.min(ply, positions.length - 1)));
-  };
+  // Seeking always pauses autoplay.
+  const handleSeek = useCallback(
+    (ply: number) => {
+      setIsPlaying(false);
+      setPlyIndex(Math.max(0, Math.min(ply, totalPlies)));
+    },
+    [totalPlies],
+  );
 
   // Autoplay through moves
   useEffect(() => {
     if (!isPlaying) return;
-    if (plyIndex >= positions.length - 1) {
+    if (plyIndex >= totalPlies) {
       setIsPlaying(false);
       return;
     }
     const timer = window.setTimeout(() => {
-      setPlyIndex((p) => Math.min(p + 1, positions.length - 1));
+      setPlyIndex((p) => Math.min(p + 1, totalPlies));
     }, playbackSpeed);
     return () => window.clearTimeout(timer);
-  }, [isPlaying, plyIndex, positions.length, playbackSpeed]);
+  }, [isPlaying, plyIndex, totalPlies, playbackSpeed]);
 
-  const togglePlay = () => {
-    if (plyIndex >= positions.length - 1) {
+  const togglePlay = useCallback(() => {
+    if (totalPlies <= 0) return;
+    if (plyIndex >= totalPlies) {
       setPlyIndex(0);
       setIsPlaying(true);
       return;
     }
     setIsPlaying((v) => !v);
-  };
+  }, [plyIndex, totalPlies]);
+
+  // "Now playing" label for the playback bar, e.g. "12. Nf3" or "12... Nf6".
+  const currentMoveLabel = useMemo(() => {
+    if (plyIndex <= 0 || plyIndex > movesVerbose.length) return 'Starting position';
+    const move = movesVerbose[plyIndex - 1];
+    const moveNumber = Math.ceil(plyIndex / 2);
+    const prefix = plyIndex % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
+    return `${prefix} ${move.san}`;
+  }, [plyIndex, movesVerbose]);
 
   const currentAnalysis = analysis?.results?.[plyIndex - 1] ?? null;
 
+  const renderMoveCell = (index: number | null) => {
+    if (index === null) return <span className="review-move-empty" aria-hidden="true" />;
+    const move = movesVerbose[index];
+    const ply = index + 1;
+    const r = analysis?.results?.[index];
+    const active = plyIndex === ply;
+    const badge = r && (r.classification === 'blunder' || r.classification === 'mistake' || r.classification === 'inaccuracy' || r.classification === 'brilliant')
+      ? classificationSymbol(r.classification)
+      : null;
+    const moveNumber = Math.ceil(ply / 2);
+    const movePrefix = ply % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
+    return (
+      <button
+        type="button"
+        data-active={active}
+        className={`review-move ${active ? 'active' : ''} ${r ? classificationClass(r.classification) : ''}`}
+        onClick={() => handleSeek(ply)}
+        title={r ? `${r.classification} (${formatEvaluation(r.evalAfter)})` : move.san}
+        aria-label={`${movePrefix} ${move.san}${r ? `, ${r.classification}` : ''}`}
+        aria-current={active ? 'true' : undefined}
+      >
+        <span className="review-move-san">{move.san}</span>
+        {badge && <span className="review-move-badge">{badge}</span>}
+      </button>
+    );
+  };
+
+  const progressPercent = analysisProgress && analysisProgress.total > 0
+    ? Math.min(100, (analysisProgress.done / analysisProgress.total) * 100)
+    : 0;
+
   return (
     <div className="review-layout">
-      <div className="review-left">
+      <aside className="review-left">
         <div className="side-card">
           <h3>Find player</h3>
           <div className="search-row">
@@ -301,8 +379,9 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
               onKeyDown={(e) => e.key === 'Enter' && loadPlayer()}
               placeholder="Chess.com username or profile URL"
               spellCheck={false}
+              aria-label="Chess.com username or profile URL"
             />
-            <button className="btn btn-green" onClick={loadPlayer} disabled={loadingPlayer}>
+            <button type="button" className="btn btn-green" onClick={loadPlayer} disabled={loadingPlayer}>
               {loadingPlayer ? 'Loading...' : 'Load games'}
             </button>
           </div>
@@ -314,7 +393,7 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
           <div className="side-card player-card">
             <div className="player-card-top">
               {player.avatar ? <img src={player.avatar} alt={player.username} className="player-avatar" /> : <div className="player-avatar placeholder"></div>}
-              <div>
+              <div className="player-card-info">
                 <div className="player-name-row">
                   {player.title && <span className="title-badge">{player.title}</span>}
                   <strong>{player.username}</strong>
@@ -333,11 +412,11 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
         <div className="side-card games-card">
           <div className="side-card-header">
             <h3>Games</h3>
-            <span className="muted small">{games.length ? `${games.length}` : ''}</span>
+            {games.length > 0 && <span className="count-badge">{games.length}</span>}
           </div>
           <div className="games-list">
-            {loadingGames && games.length === 0 && <p className="muted">Fetching games...</p>}
-            {!loadingGames && games.length === 0 && <p className="muted">Load a player to see their games.</p>}
+            {loadingGames && games.length === 0 && <p className="muted games-empty">Fetching games...</p>}
+            {!loadingGames && games.length === 0 && <p className="muted games-empty">Load a player to see their games.</p>}
             {games.map((game) => {
               const badge = resultBadge(game, player?.username || '');
               const isWhite = game.white.username.toLowerCase() === (player?.username || '').toLowerCase();
@@ -347,9 +426,11 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
               const selected = selectedGame?.url === game.url;
               return (
                 <button
+                  type="button"
                   key={game.url}
                   className={`game-row ${selected ? 'selected' : ''}`}
                   onClick={() => selectGame(game)}
+                  aria-pressed={selected}
                 >
                   <span className={`result-pill ${badge.className}`}>{badge.label}</span>
                   <span className="game-row-main">
@@ -362,16 +443,24 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
             })}
           </div>
         </div>
-      </div>
+      </aside>
 
-      <div className="review-center">
+      <section className="review-center" aria-label="Game review">
         {selectedGame && parsed ? (
           <>
             <div className="review-game-header">
               <div className="review-players">
-                <span className={playerColor === 'white' ? 'me' : ''}>{selectedGame.white.username} <span className="muted">({selectedGame.white.rating})</span></span>
-                <span className="muted">vs</span>
-                <span className={playerColor === 'black' ? 'me' : ''}>{selectedGame.black.username} <span className="muted">({selectedGame.black.rating})</span></span>
+                <div className={`review-player ${playerColor === 'white' ? 'is-me' : ''}`} title={selectedGame.white.username}>
+                  <span className="player-swatch white" aria-hidden="true" />
+                  <span className="review-player-name">{selectedGame.white.username}</span>
+                  <span className="review-player-rating">{selectedGame.white.rating}</span>
+                </div>
+                <span className="review-vs">vs</span>
+                <div className={`review-player ${playerColor === 'black' ? 'is-me' : ''}`} title={selectedGame.black.username}>
+                  <span className="player-swatch black" aria-hidden="true" />
+                  <span className="review-player-name">{selectedGame.black.username}</span>
+                  <span className="review-player-rating">{selectedGame.black.rating}</span>
+                </div>
               </div>
               <div className="review-game-meta muted small">
                 {selectedGame.time_class} • {formatTimeControl(selectedGame.time_control)} • {formatDate(selectedGame.end_time)}
@@ -391,105 +480,89 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
               />
             </div>
 
-            <div className="playback-bar">
-              <div className="playback-buttons">
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(0); }} disabled={plyIndex === 0} title="Go to first move" aria-label="Go to first move"><span className="player-icon icon-first" /></button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex - 1); }} disabled={plyIndex === 0} title="Previous move" aria-label="Previous move"><span className="player-icon icon-previous" /></button>
-                <button className="player-btn player-btn-play" onClick={togglePlay} title={isPlaying ? 'Pause autoplay' : 'Play moves automatically'} aria-label={isPlaying ? 'Pause autoplay' : 'Play moves automatically'}>
-                  <span className="player-icon" style={{maskImage: isPlaying ? "var(--svg-icon-pause)" : "var(--svg-icon-play)", WebkitMaskImage: isPlaying ? "var(--svg-icon-pause)" : "var(--svg-icon-play)"}} />
-                  <span>{isPlaying ? 'Pause' : 'Play'}</span>
+            <PlaybackControls
+              ply={plyIndex}
+              totalPlies={totalPlies}
+              isPlaying={isPlaying}
+              speed={playbackSpeed}
+              currentMoveLabel={currentMoveLabel}
+              onSeek={handleSeek}
+              onTogglePlay={togglePlay}
+              onSpeedChange={setPlaybackSpeed}
+            />
+
+            <div className="analyze-panel">
+              <div className="analyze-row">
+                <button type="button" className="btn btn-green" onClick={runAnalysis} disabled={analyzing || !engineReady}>
+                  {analyzing ? `Analyzing... ${analysisProgress ? `${analysisProgress.done}/${analysisProgress.total}` : ''}` : analysis ? 'Re-analyze game' : 'Analyze game'}
                 </button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(plyIndex + 1); }} disabled={plyIndex >= positions.length - 1} title="Next move" aria-label="Next move"><span className="player-icon icon-next" /></button>
-                <button className="player-btn" onClick={() => { setIsPlaying(false); goToPly(positions.length - 1); }} disabled={plyIndex >= positions.length - 1} title="Go to last move" aria-label="Go to last move"><span className="player-icon icon-last" /></button>
+                <div className="analyze-engine">
+                  <span className="engine-pill"><span className="status-dot" /> Stockfish 19</span>
+                  <span className="muted small">
+                    {engineReady
+                      ? `${ANALYSIS_DEPTHS[settings.analysisDepth].label} · depth ${ANALYSIS_DEPTHS[settings.analysisDepth].depth}`
+                      : 'Loading engine...'}
+                  </span>
+                </div>
               </div>
-              <div className="playback-scrub">
-                <span className="playback-time">Move {plyIndex} of {positions.length - 1}</span>
-                <input
-                  type="range"
-                  className="playback-slider"
-                  min={0}
-                  max={Math.max(0, positions.length - 1)}
-                  value={plyIndex}
-                  onChange={(e) => { setIsPlaying(false); goToPly(Number(e.target.value)); }}
-                  aria-label="Move position"
-                />
-                <label className="playback-speed">
-                  <span>Speed</span>
-                  <select value={playbackSpeed} onChange={(e) => setPlaybackSpeed(Number(e.target.value))} aria-label="Autoplay speed">
-                    <option value={2000}>Slow</option>
-                    <option value={1000}>Normal</option>
-                    <option value={500}>Fast</option>
-                    <option value={250}>Very fast</option>
-                  </select>
-                </label>
-              </div>
-            </div>
 
-            <div className="analyze-row">
-              <button className="btn btn-green" onClick={runAnalysis} disabled={analyzing || !engineReady}>
-                {analyzing ? `Analyzing... ${analysisProgress ? `${analysisProgress.done}/${analysisProgress.total}` : ''}` : analysis ? 'Re-analyze' : 'Analyze game'}
-              </button>
-              <span className="muted small">
-                {engineReady ? `Stockfish 19  |  ${ANALYSIS_DEPTHS[settings.analysisDepth].label} (depth ${ANALYSIS_DEPTHS[settings.analysisDepth].depth})` : 'Loading engine...'}
-              </span>
-            </div>
+              {analyzing && analysisProgress && (
+                <div
+                  className="analyze-progress"
+                  role="progressbar"
+                  aria-label="Analysis progress"
+                  aria-valuemin={0}
+                  aria-valuemax={analysisProgress.total}
+                  aria-valuenow={analysisProgress.done}
+                >
+                  <div className="analyze-progress-fill" style={{ width: `${progressPercent}%` }} />
+                </div>
+              )}
 
-            {currentAnalysis && (
-              <div className={`move-verdict ${classificationClass(currentAnalysis.classification)}`}>
-                <span className="verdict-symbol">{classificationSymbol(currentAnalysis.classification)}</span>
-                <span className="verdict-text">
-                  <strong>{currentAnalysis.san}</strong> is {currentAnalysis.classification}
-                </span>
-                <span className="verdict-eval mono">{formatEvaluation(currentAnalysis.evalAfter)}</span>
-              </div>
-            )}
+              {currentAnalysis && (
+                <div className={`move-verdict ${classificationClass(currentAnalysis.classification)}`}>
+                  <span className="verdict-symbol">{classificationSymbol(currentAnalysis.classification)}</span>
+                  <span className="verdict-text">
+                    <strong>{currentAnalysis.san}</strong> is {currentAnalysis.classification}
+                  </span>
+                  <span className="verdict-eval mono">{formatEvaluation(currentAnalysis.evalAfter)}</span>
+                </div>
+              )}
+            </div>
           </>
         ) : (
           <div className="empty-state">
-            <div className="empty-icon"></div>
+            <div className="empty-icon"><BoardIcon /></div>
             <h2>Review your games</h2>
             <p>Enter a chess.com username on the left to load games, then pick one to analyze with Stockfish 19.</p>
             <p className="muted small">Tip: you can also paste a full chess.com profile URL.</p>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="review-right">
+      <aside className="review-right">
         <div className="side-card moves-card">
           <div className="move-list-header">
             <h3>Move List</h3>
-            {selectedGame && (
-              <OpeningBadge
-                eco={selectedGame.eco}
-                movesPlayed={plyIndex}
-              />
+            {parsed && movesVerbose.length > 0 && (
+              <span className="moves-count">{Math.ceil(movesVerbose.length / 2)} moves</span>
             )}
           </div>
-          <div className="review-move-list" ref={moveListRef}>
+
+          {openingSource && (
+            <OpeningBadge eco={openingSource.eco} ecoUrl={openingSource.url} movesPlayed={plyIndex} />
+          )}
+
+          <div className="review-move-list" ref={moveListRef} aria-label="Moves">
             {!parsed && <p className="muted">No game selected.</p>}
-            {parsed && movesVerbose.map((move, i) => {
-              const ply = i + 1;
-              const moveNumber = Math.floor(i / 2) + 1;
-              const isWhiteMove = i % 2 === 0;
-              const r = analysis?.results?.[i];
-              const active = plyIndex === ply;
-              return (
-                <React.Fragment key={ply}>
-                  {isWhiteMove && <span className="move-num">{moveNumber}.</span>}
-                  <button
-                    data-active={active}
-                    className={`review-move ${active ? 'active' : ''} ${r ? classificationClass(r.classification) : ''}`}
-                    onClick={() => { setIsPlaying(false); goToPly(ply); }}
-                    title={r ? `${r.classification} (${formatEvaluation(r.evalAfter)})` : undefined}
-                  >
-                    <span className="review-move-san">{move.san}</span>
-                    {r && (r.classification === 'blunder' || r.classification === 'mistake' || r.classification === 'inaccuracy' || r.classification === 'brilliant') && (
-                      <span className="review-move-badge">{classificationSymbol(r.classification)}</span>
-                    )}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+            {parsed && movesVerbose.length === 0 && <p className="muted">This game has no moves.</p>}
+            {parsed && moveRows.map((row) => (
+              <div className="move-row" key={row.number}>
+                <span className="move-num">{row.number}.</span>
+                {renderMoveCell(row.whiteIndex)}
+                {renderMoveCell(row.blackIndex)}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -508,8 +581,8 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
                 </div>
               </div>
               <div className="analysis-summary">
-                {(['brilliant','best','excellent','good','inaccuracy','mistake','blunder'] as const).map((c) => {
-                  const count = analysis.results.filter(r => r.classification === c).length;
+                {(['brilliant', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'] as const).map((c) => {
+                  const count = analysis.results.filter((r) => r.classification === c).length;
                   if (count === 0) return null;
                   return <span key={c} className={`summary-pill ${classificationClass(c)}`}>{classificationSymbol(c)} {count} {c}</span>;
                 })}
@@ -529,13 +602,9 @@ export function ReviewGames({ settings, boardWidth }: { settings: AppSettings; b
             <div className="kv-row"><span>Accuracy</span><strong>{Math.round(currentAnalysis.accuracy)}%</strong></div>
           </div>
         )}
-      </div>
+      </aside>
     </div>
   );
 }
 
 export default ReviewGames;
-
-
-
-

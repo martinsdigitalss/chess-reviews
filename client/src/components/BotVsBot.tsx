@@ -5,10 +5,11 @@ import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
+import type { BoardSize } from '../hooks/useBoardWidth';
 
 interface BotVsBotProps {
   settings: AppSettings;
-  boardWidth: { width: number; ref: React.RefObject<HTMLDivElement> };
+  boardWidth: BoardSize;
 }
 
 const SKILL_PRESETS = [

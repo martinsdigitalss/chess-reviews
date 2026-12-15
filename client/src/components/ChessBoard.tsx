@@ -78,7 +78,7 @@ export function ChessBoard({
         onSquareClick={onSquareClick as any}
         customLightSquareStyle={{ backgroundColor: theme.light }}
         customDarkSquareStyle={{ backgroundColor: theme.dark }}
-        customBoardStyle={{ borderRadius: '6px', overflow: 'hidden' }}
+        customBoardStyle={{ borderRadius: '8px', overflow: 'hidden' }}
         customSquareStyles={mergedStyles as any}
         customPieces={customPieces as any}
         animationDuration={animationDuration}

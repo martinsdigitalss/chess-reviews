@@ -517,65 +517,199 @@ const ECO_OPENINGS: Record<string, { name: string; category: string }> = {
 };
 
 interface OpeningInfo {
+  /** Main label to show for the current confidence level. */
   name: string;
+  /** Broad opening family, e.g. "Sicilian Defense". */
+  family: string;
   category: string;
   eco?: string;
   movesPlayed: number;
   confidence: 'early' | 'developing' | 'identified';
 }
 
+const BROAD_LABELS: Record<string, string> = {
+  Open: 'Open Game',
+  'Semi-Open': 'Semi-Open Game',
+  Closed: 'Closed Game',
+  Indian: 'Indian Game',
+  Flank: 'Flank Opening',
+  Irregular: 'Irregular Opening',
+  Unknown: 'Unknown Opening',
+};
+
+/** Unique opening family names from the ECO table, longest first for prefix matching. */
+const FAMILY_ENTRIES: { name: string; category: string }[] = (() => {
+  const seen = new Map<string, string>();
+  for (const entry of Object.values(ECO_OPENINGS)) {
+    if (!seen.has(entry.name)) seen.set(entry.name, entry.category);
+  }
+  return Array.from(seen.entries())
+    .map(([name, category]) => ({ name, category }))
+    .sort((a, b) => b.name.length - a.name.length);
+})();
+
+const GENERIC_FAMILY = /^(king's pawn opening|king's pawn game|king's knight opening|queen's pawn game|queen's pawn opening|irregular opening|unknown opening)$/i;
+
 /**
- * Get opening info from ECO code with progressive confidence.
- * Early (0-3 moves): broad category
- * Developing (4-6 moves): specific family
- * Identified (7+ moves): specific variation
+ * Turn a chess.com opening slug or URL into human-readable words.
+ * Examples:
+ *   "Caro-Kann-Defense-Breyer-Variation...7.O-O-Bg4-8.h3-Bh5" -> "Caro-Kann Defense Breyer Variation"
+ *   "https://www.chess.com/openings/Nimzowitsch-Defense-2.d4-e6-3.Nf3" -> "Nimzowitsch Defense"
  */
-export function getOpeningInfo(ecoCode: string | undefined, movesPlayed: number): OpeningInfo {
-  if (!ecoCode) {
-    return {
-      name: 'Unknown Opening',
-      category: 'Unknown',
-      movesPlayed,
-      confidence: movesPlayed <= 3 ? 'early' : movesPlayed <= 6 ? 'developing' : 'identified',
-    };
+function slugToWords(raw: string): string {
+  let s = raw;
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    /* keep raw */
   }
-
-  const prefix = ecoCode.slice(0, 3).toUpperCase();
-  const entry = ECO_OPENINGS[prefix];
-
-  if (!entry) {
-    return {
-      name: ecoCode,
-      category: 'Unknown',
-      eco: ecoCode,
-      movesPlayed,
-      confidence: movesPlayed <= 3 ? 'early' : movesPlayed <= 6 ? 'developing' : 'identified',
-    };
-  }
-
-  let confidence: OpeningInfo['confidence'] = 'identified';
-  let name = entry.name;
-
-  if (movesPlayed <= 3) {
-    confidence = 'early';
-    name = entry.category;
-  } else if (movesPlayed <= 6) {
-    confidence = 'developing';
-    // Keep specific name but mark as developing
-  }
-
-  return {
-    name,
-    category: entry.category,
-    eco: prefix,
-    movesPlayed,
-    confidence,
-  };
+  s = s.replace(/^.*\/openings\//i, '').replace(/[?#].*$/, '');
+  // Drop the move list suffix ("...7.O-O-Bg4" or "-2.d4-e6-3.Nf3").
+  const cut = s.search(/(?:\.\.\.|-\d+\.|\d+\.)/);
+  if (cut > 0) s = s.slice(0, cut);
+  s = s.replace(/\.\.\./g, ' ').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  s = s
+    .replace(/\bCaro Kann\b/gi, 'Caro-Kann')
+    .replace(/\bNimzo Indian\b/gi, 'Nimzo-Indian')
+    .replace(/\bSemi Slav\b/gi, 'Semi-Slav')
+    .replace(/\bSemi Tarrasch\b/gi, 'Semi-Tarrasch')
+    .replace(/\bQueens\b/gi, "Queen's")
+    .replace(/\bKings\b/gi, "King's")
+    .replace(/\bAlekhines\b/gi, "Alekhine's")
+    .replace(/\bBirds\b/gi, "Bird's")
+    .replace(/\bBishops\b/gi, "Bishop's")
+    .replace(/\bRetis\b/gi, "Reti's")
+    .replace(/\bSt George\b/gi, 'St. George');
+  return s;
 }
 
+function guessCategory(family: string): string {
+  const f = family.toLowerCase();
+  if (/sicilian|french|caro|pirc|alekhine|scandinavian|modern|robatsch|owen|nimzowitsch/.test(f)) return 'Semi-Open';
+  if (/ruy|italian|giuoco|two knights|four knights|scotch|petrov|philidor|vienna|king's gambit|king's pawn|bishop's|center game|danish|ponziani|latvian|elephant|russian|hungarian/.test(f)) return 'Open';
+  if (/indian|benoni|benko|budapest|dutch|grunfeld|bogo|trompowsky|old indian/.test(f)) return 'Indian';
+  if (/english|reti|bird|nimzowitsch-larsen|larsen|king's indian attack|polish|grob/.test(f)) return 'Flank';
+  if (/queen's|slav|catalan|london|colle|torre|blackmar/.test(f)) return 'Closed';
+  return 'Unknown';
+}
+
+interface DerivedOpening {
+  family: string;
+  variation: string;
+  category: string;
+}
+
+function deriveFromSlug(rawUrl: string): DerivedOpening | null {
+  const words = slugToWords(rawUrl);
+  if (!words) return null;
+  const lower = words.toLowerCase();
+
+  for (const entry of FAMILY_ENTRIES) {
+    const nameLower = entry.name.toLowerCase();
+    if (lower === nameLower || lower.startsWith(`${nameLower} `)) {
+      return {
+        family: entry.name,
+        variation: words.split(' ').slice(entry.name.split(' ').length).join(' ').trim(),
+        category: entry.category,
+      };
+    }
+  }
+
+  // Generic fallback: "X Defense ...", "X Opening ...", etc.
+  const parts = words.split(' ');
+  let familyWords = 1;
+  const second = (parts[1] || '').toLowerCase();
+  if (['defense', 'opening', 'game', 'gambit', 'attack', 'system', 'development', 'counterattack', 'variation', 'indian'].includes(second)) {
+    familyWords = 2;
+  }
+  const family = parts.slice(0, familyWords).join(' ');
+  const variation = parts.slice(familyWords).join(' ').trim();
+  return { family, variation, category: guessCategory(family) };
+}
+
+const VALID_ECO = /^[A-E]\d{2}$/i;
+
 /**
- * Get a human-readable label for the confidence level
+ * Resolve an opening name with progressive confidence.
+ *
+ * `ecoCode` may be a plain ECO code ("B19"), a chess.com opening URL, or anything
+ * else found in API data (non-ECO values are ignored). `ecoUrl` is an optional
+ * chess.com opening URL (e.g. from the PGN "ECOUrl" header) used to derive the
+ * family and variation.
+ *
+ * Confidence is based on full moves played (movesPlayed is plies):
+ *   - moves 1-2   -> "early": broad opening style (Open Game, Semi-Open Game, ...)
+ *   - moves 3-5   -> "developing": likely opening family (Sicilian Defense)
+ *   - move 6+     -> "identified": family + variation (Sicilian Defense: Najdorf Variation)
  */
+export function getOpeningInfo(ecoCode: string | undefined, movesPlayed: number, ecoUrl?: string): OpeningInfo {
+  const raw = (ecoCode ?? '').trim();
+  const rawUrl = (ecoUrl ?? '').trim();
+
+  let eco: string | undefined;
+  let tableEntry: { name: string; category: string } | undefined;
+
+  if (VALID_ECO.test(raw)) {
+    eco = raw.slice(0, 3).toUpperCase();
+    tableEntry = ECO_OPENINGS[eco];
+  }
+
+  let urlCandidate = '';
+  if (/openings\//i.test(rawUrl)) urlCandidate = rawUrl;
+  else if (!VALID_ECO.test(raw) && /openings\//i.test(raw)) urlCandidate = raw;
+
+  const derived = urlCandidate ? deriveFromSlug(urlCandidate) : null;
+
+  let family = '';
+  let category = 'Unknown';
+  let variation = '';
+
+  if (derived) {
+    family = derived.family;
+    variation = derived.variation;
+    category = derived.category;
+  }
+
+  if (tableEntry) {
+    if (!derived) {
+      family = tableEntry.name;
+      category = tableEntry.category;
+    } else if (!GENERIC_FAMILY.test(tableEntry.name)) {
+      // Trust the established ECO family when the table has a specific name.
+      family = tableEntry.name;
+      category = tableEntry.category;
+      const words = slugToWords(urlCandidate);
+      if (words.toLowerCase().startsWith(`${family.toLowerCase()} `)) {
+        variation = words.split(' ').slice(family.split(' ').length).join(' ').trim();
+      }
+    }
+  }
+
+  if (!family) {
+    family = 'Unknown Opening';
+    category = 'Unknown';
+    variation = '';
+  }
+
+  const fullMoves = Math.ceil(Math.max(0, movesPlayed) / 2);
+  let confidence: OpeningInfo['confidence'] = 'identified';
+  if (fullMoves <= 2) confidence = 'early';
+  else if (fullMoves <= 5) confidence = 'developing';
+
+  let name: string;
+  if (confidence === 'early') {
+    name = BROAD_LABELS[category] || 'Unknown Opening';
+  } else if (confidence === 'developing') {
+    name = family;
+  } else {
+    name = variation ? `${family}: ${variation}` : family;
+  }
+
+  return { name, family, category, eco, movesPlayed, confidence };
+}
+
+/** Human-readable label for the confidence level. */
 export function getConfidenceLabel(confidence: OpeningInfo['confidence']): string {
   switch (confidence) {
     case 'early': return 'Opening family';
@@ -584,12 +718,10 @@ export function getConfidenceLabel(confidence: OpeningInfo['confidence']): strin
   }
 }
 
-/**
- * Get color for confidence badge
- */
+/** Color used for the confidence accent. */
 export function getConfidenceColor(confidence: OpeningInfo['confidence']): string {
   switch (confidence) {
-    case 'early': return '#6a6865';
+    case 'early': return '#9aa3ad';
     case 'developing': return '#f0c15c';
     case 'identified': return '#81b64c';
   }

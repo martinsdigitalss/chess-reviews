@@ -17,7 +17,7 @@ export const PIECE_SETS: PieceSetOption[] = [
   { id: 'merida', label: 'Merida', urlTemplate: 'https://lichess1.org/assets/piece/merida/{piece}.svg' },
   { id: 'alpha', label: 'Alpha', urlTemplate: 'https://lichess1.org/assets/piece/alpha/{piece}.svg' },
   { id: 'fantasy', label: 'Fantasy', urlTemplate: 'https://lichess1.org/assets/piece/fantasy/{piece}.svg' },
-  { id: 'neo', label: 'Neo', urlTemplate: 'https://lichess1.org/assets/piece/neo/{piece}.svg' },
+  { id: 'california', label: 'California', urlTemplate: 'https://lichess1.org/assets/piece/california/{piece}.svg' },
   { id: 'staunty', label: 'Staunty', urlTemplate: 'https://lichess1.org/assets/piece/staunty/{piece}.svg' },
 ];
 

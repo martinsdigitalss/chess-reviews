@@ -6,6 +6,7 @@ import { ReviewGames } from './components/ReviewGames';
 import { PlayBot } from './components/PlayBot';
 import { BotVsBot } from './components/BotVsBot';
 import { SettingsModal } from './components/SettingsModal';
+import { BotsModeIcon, GearIcon, PlayModeIcon, ReviewModeIcon } from './components/Icons';
 
 type Mode = 'review' | 'play' | 'bots';
 
@@ -15,13 +16,19 @@ const MODES: { id: Mode; label: string }[] = [
   { id: 'bots', label: 'Bot vs Bot' },
 ];
 
+function ModeTabIcon({ mode }: { mode: Mode }) {
+  if (mode === 'review') return <ReviewModeIcon />;
+  if (mode === 'play') return <PlayModeIcon />;
+  return <BotsModeIcon />;
+}
+
 export default function App() {
   const [mode, setMode] = useState<Mode>('review');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { settings, update, reset } = useSettings();
 
-  // Board width: responsive to container, with max/min bounds.
-  const boardWidth = useBoardWidth(520, 280);
+  // Board width: measured from the .board-row container (leaves room for the eval bar).
+  const boardWidth = useBoardWidth(600, 220);
 
   return (
     <div className="app">
@@ -38,14 +45,29 @@ export default function App() {
                 key={m.id}
                 className={`mode-tab ${mode === m.id ? 'active' : ''}`}
                 onClick={() => setMode(m.id)}
+                aria-label={m.label}
+                title={m.label}
+                aria-current={mode === m.id ? 'page' : undefined}
               >
+                <span className="mode-tab-icon" aria-hidden="true">
+                  <ModeTabIcon mode={m.id} />
+                </span>
                 <span className="mode-tab-label">{m.label}</span>
               </button>
             ))}
           </nav>
 
           <div className="topbar-actions">
-            <button className="btn btn-ghost settings-btn" onClick={() => setSettingsOpen(true)} title="Settings">
+            <button
+              type="button"
+              className="settings-btn"
+              onClick={() => setSettingsOpen(true)}
+              title="Settings"
+              aria-label="Open settings"
+            >
+              <span className="settings-btn-icon" aria-hidden="true">
+                <GearIcon />
+              </span>
               <span className="settings-btn-text">Settings</span>
             </button>
           </div>

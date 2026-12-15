@@ -1,6 +1,7 @@
-
+import { useEffect } from 'react';
 import { ANALYSIS_DEPTHS, type AnalysisDepth, type AppSettings } from '../types/chess';
 import { BOARD_THEMES, PIECE_SETS, pieceImageUrl } from '../constants/pieces';
+import { CloseIcon } from './Icons';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -22,13 +23,25 @@ function PiecePreview({ settings }: { settings: AppSettings }) {
 }
 
 export function SettingsModal({ settings, onChange, onReset, onClose }: SettingsModalProps) {
+  // Close on Escape, like any native dialog.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label="Settings">
         <div className="modal-header">
           <h2>Settings</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close settings">
-            X
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close settings" title="Close (Esc)">
+            <CloseIcon />
           </button>
         </div>
 

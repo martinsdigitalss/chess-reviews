@@ -7,10 +7,11 @@ import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
+import type { BoardSize } from '../hooks/useBoardWidth';
 
 interface PlayBotProps {
   settings: AppSettings;
-  boardWidth: { width: number; ref: React.RefObject<HTMLDivElement> };
+  boardWidth: BoardSize;
 }
 
 type HumanColor = 'white' | 'black';

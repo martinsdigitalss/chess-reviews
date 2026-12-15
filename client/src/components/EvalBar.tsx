@@ -18,13 +18,10 @@ export function EvalBar({ evaluation, height, orientation = 'white', thinking = 
   const whitePercent = evaluation ? whiteWinProbability(evaluation) : 50;
   const whiteAtBottom = orientation === 'white';
   const label = formatEvaluation(evaluation);
-  const labelColor = whitePercent >= 50 ? '#f0f0f0' : '#b9b7b4';
 
   return (
     <div className="eval-bar-wrap" style={{ height }} title="Stockfish evaluation">
-      <span className="eval-bar-score" style={{ color: labelColor }}>
-        {thinking ? '...' : label}
-      </span>
+      <span className="eval-bar-score">{thinking ? '...' : label}</span>
       <div className={`eval-bar ${thinking ? 'eval-bar-thinking' : ''}`} role="img" aria-label={`Evaluation ${label}`}>
         <div
           className="eval-bar-white"
