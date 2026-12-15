@@ -71,7 +71,7 @@ describe('move classification', () => {
     expect(classifyMove({ ...params, opponentBlunder: false })).toBe('inaccuracy');
   });
 
-  it('reclassifies a severe missed opportunity as Blunder', () => {
+  it('classifies a missed punishment as Miss even with severe loss', () => {
     expect(classifyMove({
       winProbLoss: 45,
       centipawnLoss: 650,
@@ -79,7 +79,7 @@ describe('move classification', () => {
       wpBefore: 90,
       wpAfter: 45,
       opponentBlunder: true,
-    })).toBe('blunder');
+    })).toBe('miss');
   });
 
   it('does not turn a tiny follow-up inaccuracy into a Miss', () => {
@@ -146,7 +146,7 @@ describe('shared full-game and variation analysis', () => {
   it('carries opponent-blunder context into the following move', () => {
     const snapshots = [
       evaluation(20, { bestMove: 'e2e4' }),
-      evaluation(-20, { bestMove: 'a7a6' }),
+      evaluation(-20),
       evaluation(600),
       evaluation(400, { bestMove: 'd1h5' }),
       evaluation(250),
