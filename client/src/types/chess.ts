@@ -66,11 +66,14 @@ export type PieceColor = 'white' | 'black';
 
 export type MoveClassification =
   | 'brilliant'
+  | 'great'
   | 'best'
   | 'excellent'
   | 'good'
+  | 'book'
   | 'inaccuracy'
   | 'mistake'
+  | 'miss'
   | 'blunder';
 
 /**
@@ -78,12 +81,17 @@ export type MoveClassification =
  * `cp` is centipawns (positive = white is better), `mate` is mate-in-N
  * (positive = white delivers mate, negative = white gets mated).
  */
-export interface EvalSnapshot {
+export interface EngineLine {
   cp: number | null;
   mate: number | null;
   depth: number;
   bestMove?: string;
   pv: string[];
+}
+
+export interface EvalSnapshot extends EngineLine {
+  /** Lower-ranked MultiPV lines, used to measure how critical a best move was. */
+  alternatives?: EngineLine[];
 }
 
 export interface AnalysisResult {
@@ -97,9 +105,13 @@ export interface AnalysisResult {
   evalAfter: EvalSnapshot;
   /** Win probability (0-100) that the mover lost with this move. */
   winProbLoss: number;
-  /** Accuracy of this move, 0-100 (Lichess style). */
+  /** Centipawns lost from the mover's point of view; mate scores are bounded. */
+  centipawnLoss: number;
+  /** Centipawn-loss-based accuracy of this move, 0-100. */
   accuracy: number;
   isBestMove: boolean;
+  /** True when the move follows a known line from the opening book. */
+  isBookMove: boolean;
 }
 
 export interface GameAnalysis {
@@ -134,3 +146,25 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
+
+export interface AnalysisPlayerInfo {
+  username: string;
+  rating: number;
+}
+
+/** Game snapshot handed from the review page to the dedicated analysis page. */
+export interface AnalysisSession {
+  gameUrl: string;
+  pgn: string;
+  white: AnalysisPlayerInfo;
+  black: AnalysisPlayerInfo;
+  /** Board orientation: the reviewed player's color. */
+  playerColor: PieceColor;
+  timeClass?: string;
+  timeControl?: string;
+  endTime?: number;
+  eco?: string;
+  ecoUrl?: string;
+}
+
+export const ANALYSIS_SESSION_KEY = 'chess-review-analysis-session-v1';

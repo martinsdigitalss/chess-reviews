@@ -3,24 +3,18 @@ import { Chess } from 'chess.js';
 import { StockfishEngine } from '../services/stockfish';
 import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
+import { chooseBotMove } from '../utils/botPlay';
+import { BOTS, botLabel, getBot } from '../constants/bots';
+import { useBoardWidth } from '../hooks/useBoardWidth';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
-import type { BoardSize } from '../hooks/useBoardWidth';
 
 interface BotVsBotProps {
   settings: AppSettings;
-  boardWidth: BoardSize;
 }
 
-const SKILL_PRESETS = [
-  { value: 0, label: 'Beginner' },
-  { value: 3, label: 'Easy' },
-  { value: 6, label: 'Casual' },
-  { value: 10, label: 'Intermediate' },
-  { value: 14, label: 'Advanced' },
-  { value: 17, label: 'Expert' },
-  { value: 20, label: 'Maximum' },
-];
+const WHITE_DEFAULT = 'mrbeast';
+const BLACK_DEFAULT = 'martin';
 
 function statusText(game: Chess): string {
   if (game.isCheckmate()) return `${game.turn() === 'w' ? 'Black' : 'White'} wins by checkmate`;
@@ -32,11 +26,13 @@ function statusText(game: Chess): string {
   return `${game.turn() === 'w' ? 'White' : 'Black'} to move`;
 }
 
-export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
+export function BotVsBot({ settings }: BotVsBotProps) {
+  const boardWidth = useBoardWidth(600, 220);
   const gameRef = useRef(new Chess());
   const engineRef = useRef<StockfishEngine | null>(null);
   const runningRef = useRef(false);
-  const cancelledRef = useRef(false);
+  /** Incremented whenever a run is paused/restarted so stale async steps are ignored. */
+  const runTokenRef = useRef(0);
 
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -45,15 +41,25 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
   const [evaluation, setEvaluation] = useState<EvalSnapshot | null>(null);
   const [running, setRunning] = useState(false);
   const [thinkingSide, setThinkingSide] = useState<'white' | 'black' | null>(null);
-  const [whiteSkill, setWhiteSkill] = useState(10);
-  const [blackSkill, setBlackSkill] = useState(10);
-  const [moveDelayMs, setMoveDelayMs] = useState(700);
+  const [whiteBotId, setWhiteBotId] = useState(WHITE_DEFAULT);
+  const [blackBotId, setBlackBotId] = useState(BLACK_DEFAULT);
+  const [moveDelayMs, setMoveDelayMs] = useState(400);
   const moveListRef = useRef<HTMLDivElement | null>(null);
 
-  const setRunningState = (value: boolean) => {
-    runningRef.current = value;
-    setRunning(value);
-  };
+  const whiteBot = getBot(whiteBotId);
+  const blackBot = getBot(blackBotId);
+
+  const stopRun = useCallback(() => {
+    runTokenRef.current += 1;
+    runningRef.current = false;
+    setRunning(false);
+    setThinkingSide(null);
+  }, []);
+
+  const startRun = useCallback(() => {
+    runningRef.current = true;
+    setRunning(true);
+  }, []);
 
   useEffect(() => {
     const engine = new StockfishEngine();
@@ -65,7 +71,7 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
       .catch((error: unknown) => mounted && setEngineError(error instanceof Error ? error.message : 'Failed to load Stockfish'));
     return () => {
       mounted = false;
-      cancelledRef.current = true;
+      runTokenRef.current += 1;
       runningRef.current = false;
       engine.dispose();
       engineRef.current = null;
@@ -76,87 +82,84 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
     if (moveListRef.current) moveListRef.current.scrollTop = moveListRef.current.scrollHeight;
   }, [history.length]);
 
-  const step = useCallback(async () => {
-    const engine = engineRef.current;
-    const game = gameRef.current;
-    if (!engine || !engineReady || game.isGameOver() || !runningRef.current) return false;
+  /** Play one move for the side to move. Returns true when the game should continue. */
+  const step = useCallback(
+    async (token: number): Promise<boolean> => {
+      const engine = engineRef.current;
+      const game = gameRef.current;
+      if (!engine || !engineReady || game.isGameOver() || !runningRef.current || runTokenRef.current !== token) return false;
 
-    const side = game.turn() === 'w' ? 'white' : 'black';
-    const skill = side === 'white' ? whiteSkill : blackSkill;
-    setThinkingSide(side);
-    try {
-      const result = await engine.search(game.fen(), {
-        skill,
-        depth: Math.min(16, 5 + Math.ceil(skill / 2)),
-        timeoutMs: 12000,
-      });
-      if (cancelledRef.current || !runningRef.current) return false;
-      if (!result.bestMove) {
-        setRunningState(false);
+      const side = game.turn() === 'w' ? 'white' : 'black';
+      const bot = getBot(side === 'white' ? whiteBotId : blackBotId);
+      setThinkingSide(side);
+      try {
+        const choice = await chooseBotMove(game, bot, engine);
+        if (runTokenRef.current !== token || !runningRef.current) return false;
+        if (!choice) return false;
+        const move = game.move({
+          from: choice.from as never,
+          to: choice.to as never,
+          promotion: (choice.promotion ?? undefined) as never,
+        });
+        if (!move) return false;
+        if (choice.evaluation) setEvaluation(choice.evaluation);
+        setFen(game.fen());
+        setHistory(game.history());
+        return !game.isGameOver();
+      } catch {
         return false;
+      } finally {
+        if (runTokenRef.current === token) setThinkingSide(null);
       }
-      const best = result.bestMove;
-      const move = game.move({ from: best.slice(0, 2) as any, to: best.slice(2, 4) as any, promotion: (best.length > 4 ? best[4] : undefined) as any });
-      if (!move) {
-        setRunningState(false);
-        return false;
-      }
-      setFen(game.fen());
-      setHistory(game.history());
-      setEvaluation(result);
-      return !game.isGameOver();
-    } catch {
-      if (!cancelledRef.current) setRunningState(false);
-      return false;
-    } finally {
-      if (!cancelledRef.current) setThinkingSide(null);
-    }
-  }, [blackSkill, engineReady, whiteSkill]);
+    },
+    [blackBotId, engineReady, whiteBotId],
+  );
 
-  // Game loop
+  // Game loop: each start/option change begins a fresh token so in-flight steps are dropped.
   useEffect(() => {
     if (!running || !engineReady) return;
-    cancelledRef.current = false;
+    const token = runTokenRef.current + 1;
+    runTokenRef.current = token;
     let timer: number | undefined;
 
     const tick = async () => {
-      const keepGoing = await step();
-      if (keepGoing && runningRef.current && !cancelledRef.current) {
+      const keepGoing = await step(token);
+      if (runTokenRef.current !== token) return;
+      if (keepGoing && runningRef.current) {
         timer = window.setTimeout(tick, moveDelayMs);
-      } else if (!keepGoing) {
-        setRunningState(false);
+      } else {
+        runningRef.current = false;
+        setRunning(false);
       }
     };
 
     timer = window.setTimeout(tick, 150);
     return () => {
-      cancelledRef.current = true;
       if (timer) window.clearTimeout(timer);
+      // Invalidate this run when the loop is torn down (pause, reset, option change, unmount).
+      if (runTokenRef.current === token) runTokenRef.current = token + 1;
     };
   }, [running, engineReady, step, moveDelayMs]);
 
-  const reset = useCallback(() => {
-    cancelledRef.current = true;
-    setRunningState(false);
-    setThinkingSide(null);
+  const resetBoard = useCallback(() => {
     gameRef.current = new Chess();
     setFen(gameRef.current.fen());
     setHistory([]);
     setEvaluation(null);
   }, []);
 
+  const reset = useCallback(() => {
+    stopRun();
+    resetBoard();
+  }, [resetBoard, stopRun]);
+
   const toggle = () => {
-    if (gameRef.current.isGameOver()) {
-      reset();
-      setTimeout(() => setRunningState(true), 50);
+    if (running) {
+      stopRun();
       return;
     }
-    if (running) {
-      cancelledRef.current = true;
-      setRunningState(false);
-    } else {
-      setRunningState(true);
-    }
+    if (gameRef.current.isGameOver()) resetBoard();
+    startRun();
   };
 
   const gameOver = gameRef.current.isGameOver();
@@ -167,26 +170,26 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
         <div className="mode-toolbar">
           <div className="toolbar-group">
             <span className="toolbar-label">White bot</span>
-            <select value={whiteSkill} onChange={(e) => setWhiteSkill(Number(e.target.value))}>
-              {SKILL_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>{p.label}  |  {p.value}</option>
+            <select value={whiteBotId} onChange={(e) => setWhiteBotId(e.target.value)} aria-label="White bot">
+              {BOTS.map((b) => (
+                <option key={b.id} value={b.id}>{botLabel(b)}</option>
               ))}
             </select>
           </div>
           <div className="toolbar-group">
             <span className="toolbar-label">Black bot</span>
-            <select value={blackSkill} onChange={(e) => setBlackSkill(Number(e.target.value))}>
-              {SKILL_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>{p.label}  |  {p.value}</option>
+            <select value={blackBotId} onChange={(e) => setBlackBotId(e.target.value)} aria-label="Black bot">
+              {BOTS.map((b) => (
+                <option key={b.id} value={b.id}>{botLabel(b)}</option>
               ))}
             </select>
           </div>
           <div className="toolbar-group">
             <span className="toolbar-label">Move speed</span>
-            <select value={moveDelayMs} onChange={(e) => setMoveDelayMs(Number(e.target.value))}>
+            <select value={moveDelayMs} onChange={(e) => setMoveDelayMs(Number(e.target.value))} aria-label="Move speed">
               <option value={100}>Fast</option>
               <option value={400}>Normal</option>
-              <option value={700}>Relaxed</option>
+              <option value={900}>Relaxed</option>
               <option value={1500}>Slow</option>
             </select>
           </div>
@@ -200,7 +203,11 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
         <div className={`mode-status ${gameOver ? 'tone-good' : 'tone-normal'}`}>
           <span className="status-dot" />
           {engineError ? `Engine error: ${engineError}` : !engineReady ? 'Loading Stockfish 19...' : statusText(gameRef.current)}
-          {thinkingSide && <span className="thinking-dots"> {thinkingSide} thinking...</span>}
+          {thinkingSide && (
+            <span className="thinking-dots">
+              {' '}{thinkingSide === 'white' ? whiteBot.name : blackBot.name} thinking...
+            </span>
+          )}
         </div>
 
         <div className="board-row" ref={boardWidth.ref}>
@@ -213,7 +220,9 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
             draggable={false}
           />
         </div>
-        <p className="board-hint">Watch two Stockfish 19 bots play. Change strength or speed at any time.</p>
+        <p className="board-hint">
+          Watch two bots play. Pick any two of the seven bots — from Martin (250 Elo) to Stockfish (3200 Elo) — and change strength or speed at any time.
+        </p>
       </div>
 
       <aside className="mode-side">
@@ -231,10 +240,29 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
         <div className="side-card">
           <h3>Match</h3>
           <div className="kv-row"><span>Evaluation</span><strong className="mono">{formatEvaluation(evaluation)}</strong></div>
-          <div className="kv-row"><span>White</span><strong>Level {whiteSkill}</strong></div>
-          <div className="kv-row"><span>Black</span><strong>Level {blackSkill}</strong></div>
+          <div className="kv-row"><span>White</span><strong>{whiteBot.name} — {whiteBot.elo} Elo</strong></div>
+          <div className="kv-row"><span>Black</span><strong>{blackBot.name} — {blackBot.elo} Elo</strong></div>
           <div className="kv-row"><span>Moves</span><strong>{history.length}</strong></div>
           <div className="kv-row"><span>Engine</span><strong>Stockfish 19</strong></div>
+        </div>
+
+        <div className="side-card">
+          <div className="side-card-header">
+            <h3>Bot Roster</h3>
+            <span className="moves-count">{BOTS.length} bots</span>
+          </div>
+          <div className="bot-roster" role="list" aria-label="Bot roster">
+            {BOTS.map((bot) => (
+              <div className="bot-row bot-row-static" role="listitem" key={bot.id} title={`${botLabel(bot)} — ${bot.title}`}>
+                <span className="bot-avatar" style={{ background: bot.color }} aria-hidden="true">{bot.initials}</span>
+                <span className="bot-row-main">
+                  <span className="bot-row-name">{bot.name}</span>
+                  <span className="bot-row-title">{bot.title}</span>
+                </span>
+                <span className="bot-row-elo"><span className="mono">{bot.elo}</span> Elo</span>
+              </div>
+            ))}
+          </div>
         </div>
       </aside>
     </div>
@@ -242,6 +270,3 @@ export function BotVsBot({ settings, boardWidth }: BotVsBotProps) {
 }
 
 export default BotVsBot;
-
-
-

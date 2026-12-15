@@ -5,26 +5,17 @@ type CustomSquareStyles = Record<string, Record<string, string | number>>;
 import { StockfishEngine } from '../services/stockfish';
 import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
+import { chooseBotMove } from '../utils/botPlay';
+import { BOTS, DEFAULT_BOT_ID, botLabel, getBot, type BotProfile } from '../constants/bots';
+import { useBoardWidth } from '../hooks/useBoardWidth';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
-import type { BoardSize } from '../hooks/useBoardWidth';
 
 interface PlayBotProps {
   settings: AppSettings;
-  boardWidth: BoardSize;
 }
 
 type HumanColor = 'white' | 'black';
-
-const SKILL_PRESETS = [
-  { value: 0, label: 'Beginner' },
-  { value: 3, label: 'Easy' },
-  { value: 6, label: 'Casual' },
-  { value: 10, label: 'Intermediate' },
-  { value: 14, label: 'Advanced' },
-  { value: 17, label: 'Expert' },
-  { value: 20, label: 'Maximum' },
-];
 
 function computeStatus(game: Chess, humanColor: HumanColor, thinking: boolean): { text: string; tone: 'normal' | 'good' | 'bad' } {
   if (game.isCheckmate()) {
@@ -46,7 +37,39 @@ function computeStatus(game: Chess, humanColor: HumanColor, thinking: boolean): 
   return thinking ? { text: 'Bot is thinking...', tone: 'normal' } : { text: 'Bot to move', tone: 'normal' };
 }
 
-export function PlayBot({ settings, boardWidth }: PlayBotProps) {
+/** Elo-rated bot roster; clicking a bot changes the current opponent. */
+function BotRoster({ selectedId, onSelect }: { selectedId: string; onSelect: (id: string) => void }) {
+  return (
+    <div className="bot-roster" role="list" aria-label="Available bots">
+      {BOTS.map((bot: BotProfile) => {
+        const active = bot.id === selectedId;
+        return (
+          <button
+            type="button"
+            key={bot.id}
+            role="listitem"
+            className={`bot-row ${active ? 'active' : ''}`}
+            onClick={() => onSelect(bot.id)}
+            aria-pressed={active}
+            title={`${botLabel(bot)} — ${bot.title}`}
+          >
+            <span className="bot-avatar" style={{ background: bot.color }} aria-hidden="true">{bot.initials}</span>
+            <span className="bot-row-main">
+              <span className="bot-row-name">{bot.name}</span>
+              <span className="bot-row-title">{bot.title}</span>
+            </span>
+            <span className="bot-row-elo">
+              <span className="mono">{bot.elo}</span> Elo
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PlayBot({ settings }: PlayBotProps) {
+  const boardWidth = useBoardWidth(600, 220);
   const gameRef = useRef(new Chess());
   const engineRef = useRef<StockfishEngine | null>(null);
   const [engineReady, setEngineReady] = useState(false);
@@ -54,7 +77,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 
   const [fen, setFen] = useState(() => gameRef.current.fen());
   const [humanColor, setHumanColor] = useState<HumanColor>('white');
-  const [skill, setSkill] = useState(6);
+  const [botId, setBotId] = useState(DEFAULT_BOT_ID);
   const [thinking, setThinking] = useState(false);
   const [evaluation, setEvaluation] = useState<EvalSnapshot | null>(null);
   const [selected, setSelected] = useState<Square | null>(null);
@@ -65,6 +88,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 
   const game = gameRef.current;
   const orientation = humanColor;
+  const bot = getBot(botId);
 
   // Engine lifecycle
   useEffect(() => {
@@ -95,9 +119,10 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
     if (!engineReady) return;
     if (gameRef.current.isGameOver()) return;
     let stale = false;
+    const currentFen = gameRef.current.fen();
     const timer = setTimeout(async () => {
       try {
-        const result = await engineRef.current?.search(gameRef.current.fen(), { depth: 9, timeoutMs: 8000 });
+        const result = await engineRef.current?.search(currentFen, { depth: 9, timeoutMs: 8000 });
         if (!stale && result) setEvaluation(result);
       } catch {
         /* engine disposed */
@@ -117,27 +142,26 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
     const turnColor: HumanColor = current.turn() === 'w' ? 'white' : 'black';
     if (turnColor === humanColor) return;
 
+    const currentBot = getBot(botId);
     let cancelled = false;
     const timer = setTimeout(async () => {
       setThinking(true);
       try {
         const engine = engineRef.current;
         if (!engine) return;
-        const result = await engine.search(current.fen(), {
-          skill,
-          depth: Math.min(16, 5 + Math.ceil(skill / 2)),
-          timeoutMs: 10000,
+        const choice = await chooseBotMove(current, currentBot, engine);
+        if (cancelled || !choice) return;
+        const move = current.move({
+          from: choice.from as never,
+          to: choice.to as never,
+          promotion: (choice.promotion ?? undefined) as never,
         });
-        if (cancelled || !result.bestMove) return;
-        const best = result.bestMove;
-        const move = current.move({ from: best.slice(0, 2) as any, to: best.slice(2, 4) as any, promotion: (best.length > 4 ? best[4] : undefined) as any });
         if (move) {
           setFen(current.fen());
           setLastMove([move.from as Square, move.to as Square]);
           setHistory(current.history());
           setSelected(null);
           setTargets([]);
-          setEvaluation(result);
         }
       } catch {
         /* engine disposed */
@@ -150,7 +174,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [fen, humanColor, skill, engineReady]);
+  }, [fen, humanColor, botId, engineReady]);
 
   // Auto-scroll move list
   useEffect(() => {
@@ -165,7 +189,7 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
       if (turnColor !== humanColor) return false;
 
       try {
-        const move = current.move({ from: from as any, to: to as any, promotion: 'q' });
+        const move = current.move({ from: from as never, to: to as never, promotion: 'q' as never });
         if (!move) return false;
         setFen(current.fen());
         setLastMove([from, to]);
@@ -192,11 +216,11 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
         return;
       }
 
-      const piece = current.get(square as any);
+      const piece = current.get(square as never);
       const ownColor = humanColor === 'white' ? 'w' : 'b';
       if (piece && piece.color === ownColor) {
         setSelected(square);
-        setTargets(current.moves({ square: square as any, verbose: true }).map((move: any) => move.to as string));
+        setTargets(current.moves({ square: square as never, verbose: true }).map((move) => move.to as string));
       } else {
         setSelected(null);
         setTargets([]);
@@ -260,11 +284,11 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
             </div>
           </div>
           <div className="toolbar-group">
-            <span className="toolbar-label">Bot strength</span>
-            <select value={skill} onChange={(event) => setSkill(Number(event.target.value))}>
-              {SKILL_PRESETS.map((preset) => (
-                <option key={preset.value} value={preset.value}>
-                  {preset.label}  |  level {preset.value}
+            <span className="toolbar-label">Bot opponent</span>
+            <select value={botId} onChange={(event) => setBotId(event.target.value)} aria-label="Bot opponent">
+              {BOTS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {botLabel(b)}
                 </option>
               ))}
             </select>
@@ -326,13 +350,21 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
             <strong>{game.turn() === 'w' ? 'White' : 'Black'}</strong>
           </div>
           <div className="kv-row">
-            <span>Bot level</span>
-            <strong>{skill}</strong>
+            <span>Opponent</span>
+            <strong>{bot.name} — {bot.elo} Elo</strong>
           </div>
           <div className="kv-row">
             <span>Engine</span>
             <strong>Stockfish 19</strong>
           </div>
+        </div>
+
+        <div className="side-card">
+          <div className="side-card-header">
+            <h3>Bot Roster</h3>
+            <span className="moves-count">{BOTS.length} bots</span>
+          </div>
+          <BotRoster selectedId={botId} onSelect={setBotId} />
         </div>
       </aside>
     </div>
@@ -340,7 +372,3 @@ export function PlayBot({ settings, boardWidth }: PlayBotProps) {
 }
 
 export default PlayBot;
-
-
-
-

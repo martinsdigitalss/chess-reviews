@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, type MouseEvent, type ReactNode } from 'react';
 
 export const PLAYBACK_SPEEDS = [
   { value: 2000, label: '0.5x' },
@@ -18,6 +18,8 @@ interface PlaybackControlsProps {
   onSeek: (ply: number) => void;
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
+  /** When false the global keyboard shortcuts are not registered (e.g. the page is hidden). */
+  active?: boolean;
 }
 
 function PlayerIcon({ children }: { children: ReactNode }) {
@@ -68,7 +70,7 @@ const iconPause = (
 );
 
 /**
- * Media-player style move navigator: now-playing line, scrubber, transport
+ * Media-player style move navigator: now-playing line, transport
  * buttons, playback speed, and keyboard shortcuts (arrows, Home/End, Space).
  */
 export function PlaybackControls({
@@ -80,14 +82,15 @@ export function PlaybackControls({
   onSeek,
   onTogglePlay,
   onSpeedChange,
+  active = true,
 }: PlaybackControlsProps) {
   const hasMoves = totalPlies > 0;
   const atStart = ply <= 0;
   const atEnd = ply >= totalPlies;
-  const progress = totalPlies > 0 ? Math.max(0, Math.min(100, (ply / totalPlies) * 100)) : 0;
 
   // Keyboard shortcuts: Left/Right step, Home/End jump, Space toggles autoplay.
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
@@ -133,9 +136,7 @@ export function PlaybackControls({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onSeek, onTogglePlay, ply, totalPlies]);
-
-  const sliderStyle = { '--progress': `${progress}%` } as CSSProperties;
+  }, [active, onSeek, onTogglePlay, ply, totalPlies]);
 
   // Mouse clicks shouldn't leave focus on a transport button, otherwise the next
   // Space press would re-trigger that button instead of toggling autoplay.
@@ -163,23 +164,7 @@ export function PlaybackControls({
         </div>
       </div>
 
-      <div className="player-scrub">
-        <span className="player-edge" aria-hidden="true">Start</span>
-        <input
-          type="range"
-          className="player-range"
-          min={0}
-          max={Math.max(0, totalPlies)}
-          step={1}
-          value={Math.min(ply, Math.max(0, totalPlies))}
-          style={sliderStyle}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          disabled={!hasMoves}
-          aria-label="Move position"
-          aria-valuetext={`Move ${ply} of ${totalPlies}`}
-        />
-        <span className="player-edge" aria-hidden="true">End</span>
-      </div>
+
 
       <div className="player-transport">
         <div className="player-hints" aria-hidden="true">

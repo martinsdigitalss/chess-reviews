@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, type ReactNode } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { AppSettings } from '../types/chess';
 import { BOARD_THEMES, pieceImageUrl } from '../constants/pieces';
@@ -18,6 +18,10 @@ export interface ChessBoardProps {
   onSquareClick?: (square: Square) => void;
   draggable?: boolean;
   animationDuration?: number;
+  /** Arrows to draw on the board: [from, to, color?] */
+  customArrows?: Array<[Square, Square, string?]>;
+  /** Optional overlay layer rendered above the board (badges, markers). */
+  children?: ReactNode;
 }
 
 const PIECES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'] as const;
@@ -51,6 +55,8 @@ export function ChessBoard({
   onSquareClick,
   draggable = false,
   animationDuration = 200,
+  customArrows,
+  children,
 }: ChessBoardProps) {
   const theme = BOARD_THEMES[settings.boardTheme] ?? BOARD_THEMES.green;
 
@@ -65,6 +71,13 @@ export function ChessBoard({
     }
     return merged;
   }, [squareStyles, lastMove]);
+
+  // Clear, high-contrast board notation (a-h, 1-8) so coordinates are easy to read.
+  const notationStyle = useMemo<Record<string, string | number>>(() => ({
+    fontSize: '14px',
+    fontWeight: 800,
+    color: '#e8e2d8',
+  }), []);
 
   // react-chessboard v4 prop names
   return (
@@ -81,9 +94,12 @@ export function ChessBoard({
         customBoardStyle={{ borderRadius: '8px', overflow: 'hidden' }}
         customSquareStyles={mergedStyles as any}
         customPieces={customPieces as any}
+        customArrows={customArrows as any}
+        customNotationStyle={notationStyle}
         animationDuration={animationDuration}
         showBoardNotation
       />
+      {children ? <div className="board-overlay">{children}</div> : null}
     </div>
   );
 }

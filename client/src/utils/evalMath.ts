@@ -1,10 +1,10 @@
-import type { EvalSnapshot, MoveClassification, PieceColor } from '../types/chess';
+import type { AnalysisResult, EvalSnapshot, MoveClassification, PieceColor } from '../types/chess';
+
+const MATE_VALUE_CP = 10_000;
 
 /**
  * Converts a White-POV evaluation into White's expected win probability (0-100).
- * Uses the standard logistic curve used by chess websites. Mate = 100/0.
- * This is what keeps the eval bar accurate instead of naively mapping
- * centipawns linearly (which makes a +1 position look almost equal).
+ * Mate = 100/0. This is used for move classification and the eval bar.
  */
 export function whiteWinProbability(evaluation: EvalSnapshot): number {
   if (evaluation.mate !== null) {
@@ -20,6 +20,19 @@ export function winProbForColor(evaluation: EvalSnapshot, color: PieceColor): nu
   return color === 'white' ? white : 100 - white;
 }
 
+/** A bounded centipawn value from one player's point of view. */
+export function evaluationCpForColor(evaluation: EvalSnapshot, color: PieceColor): number {
+  const whiteValue = evaluation.mate !== null
+    ? Math.sign(evaluation.mate) * MATE_VALUE_CP
+    : evaluation.cp ?? 0;
+  return color === 'white' ? whiteValue : -whiteValue;
+}
+
+/** Centipawns given up by the mover. Search improvements never count as negative loss. */
+export function centipawnLoss(before: EvalSnapshot, after: EvalSnapshot, color: PieceColor): number {
+  return Math.max(0, evaluationCpForColor(before, color) - evaluationCpForColor(after, color));
+}
+
 /** Signed White-POV evaluation for display, e.g. "+1.3", "-0.4", "M3", "-M2". */
 export function formatEvaluation(evaluation: EvalSnapshot | null | undefined): string {
   if (!evaluation) return '-';
@@ -32,37 +45,116 @@ export function formatEvaluation(evaluation: EvalSnapshot | null | undefined): s
 }
 
 /**
- * Per-move accuracy (Lichess formula) given how much win probability
- * the mover lost with the move.
+ * Per-move accuracy driven by actual evaluation loss rather than a generous
+ * average of win-probability scores. A 100 cp error is about 64 accuracy, while
+ * a 300 cp error is about 26. Exact engine choices and book moves score 100.
  */
-export function moveAccuracy(winProbLoss: number): number {
-  const raw = 103.1668 * Math.exp(-0.04354 * Math.max(0, winProbLoss)) - 3.1669;
-  return Math.max(0, Math.min(100, raw));
+export function moveAccuracy(cpLoss: number, classification?: MoveClassification): number {
+  if (classification && ['book', 'brilliant', 'great', 'best'].includes(classification)) return 100;
+  const loss = Math.max(0, Math.min(MATE_VALUE_CP, cpLoss));
+  return Math.max(0, Math.min(100, 100 * Math.exp(-loss / 225)));
+}
+
+const ACCURACY_CLASS_WEIGHT: Record<MoveClassification, number> = {
+  brilliant: 1,
+  great: 1,
+  best: 1,
+  excellent: 1,
+  good: 1,
+  // Routine theory should not hide a player's middlegame errors.
+  book: 0.8,
+  inaccuracy: 1.1,
+  mistake: 1.25,
+  miss: 1.35,
+  blunder: 1.5,
+};
+
+/**
+ * Game accuracy uses severity/classification weighting and blends a weighted
+ * harmonic mean with a weighted arithmetic mean. Unlike a plain average, a
+ * long run of routine 100s cannot erase a few game-changing mistakes.
+ *
+ * Chess.com does not publish its complete proprietary formula, so this is a
+ * calibrated approximation on the same 0-100 scale, not a claim of parity.
+ */
+export function gameAccuracy(moves: AnalysisResult[]): number {
+  if (moves.length === 0) return 0;
+
+  let totalWeight = 0;
+  let weightedSum = 0;
+  let harmonicDenominator = 0;
+
+  for (const move of moves) {
+    const severityWeight = 1 + Math.min(1, Math.max(0, move.centipawnLoss) / 500);
+    const weight = ACCURACY_CLASS_WEIGHT[move.classification] * severityWeight;
+    const accuracy = Math.max(0, Math.min(100, move.accuracy));
+    totalWeight += weight;
+    weightedSum += weight * accuracy;
+    // Avoid one zero making the entire harmonic term mathematically meaningless.
+    harmonicDenominator += weight / Math.max(5, accuracy);
+  }
+
+  const arithmetic = weightedSum / totalWeight;
+  const harmonic = totalWeight / harmonicDenominator;
+  return Math.max(0, Math.min(100, 0.55 * harmonic + 0.45 * arithmetic));
+}
+
+export interface ClassifyMoveParams {
+  winProbLoss: number;
+  centipawnLoss?: number;
+  isBestMove: boolean;
+  /** Win probability (0-100) for the mover before the move. */
+  wpBefore: number;
+  /** Win probability (0-100) for the mover after the move. */
+  wpAfter: number;
+  /** True when the immediately preceding opponent move was a blunder. */
+  opponentBlunder?: boolean;
+  /** True when the move matches the opening book for the game's opening. */
+  isBookMove?: boolean;
 }
 
 /**
- * Classify a move by how much win probability it cost the mover.
- * `wpBefore` / `wpAfter` are from the mover's point of view.
+ * Classify a move by how much winning chance and evaluation it cost the mover.
+ * A missed punishment is a Miss, unless that same move is itself a severe
+ * Blunder; the explicit ordering makes the Miss -> Blunder rule deterministic.
  */
-export function classifyMove(params: {
-  winProbLoss: number;
-  isBestMove: boolean;
-  wpBefore: number;
-  wpAfter: number;
-}): MoveClassification {
-  const { winProbLoss, isBestMove, wpBefore, wpAfter } = params;
+export function classifyMove(params: ClassifyMoveParams): MoveClassification {
+  const {
+    winProbLoss,
+    centipawnLoss: cpLoss = 0,
+    isBestMove,
+    wpBefore,
+    wpAfter,
+    opponentBlunder = false,
+    isBookMove = false,
+  } = params;
 
-  // Brilliant: the engine's top move that flips a bad/normal position into a winning one.
+  if (isBookMove) return 'book';
+
   if (isBestMove && wpBefore <= 50 && wpAfter >= 72 && winProbLoss <= 4) {
     return 'brilliant';
   }
-  if (isBestMove && winProbLoss <= 4) {
-    return 'best';
+  if (isBestMove && wpBefore > 50 && wpBefore <= 65 && wpAfter >= 78 && winProbLoss <= 2) {
+    return 'great';
   }
-  if (winProbLoss >= 28) return 'blunder';
-  if (winProbLoss >= 16) return 'mistake';
-  if (winProbLoss >= 9) return 'inaccuracy';
-  if (winProbLoss >= 4) return 'good';
+
+  // Miss takes absolute priority over Blunder: if the opponent just blundered
+  // and this player failed to capitalize (win probability dropped at all), the
+  // move is a Miss — no matter how much material or centipawns it cost.
+  const failedToCapitalize = opponentBlunder && winProbLoss >= 4;
+  if (failedToCapitalize) return 'miss';
+
+  // An exact engine match is Best unless the move was itself severe enough to
+  // be a Blunder (checked below). This restores genuine Best moves that a
+  // shallow follow-up search might otherwise downgrade.
+  if (isBestMove) return 'best';
+
+  const severeLoss = winProbLoss >= 28 || (cpLoss >= 350 && winProbLoss >= 15);
+  if (severeLoss) return 'blunder';
+
+  if (winProbLoss >= 15) return 'mistake';
+  if (winProbLoss >= 7) return 'inaccuracy';
+  if (winProbLoss >= 2.5) return 'good';
   return 'excellent';
 }
 

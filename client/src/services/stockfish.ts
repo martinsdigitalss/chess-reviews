@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
-import type { AnalysisResult, EvalSnapshot, GameAnalysis, PieceColor } from '../types/chess';
-import { classifyMove, moveAccuracy, winProbForColor } from '../utils/evalMath';
+import type { EngineLine, EvalSnapshot, GameAnalysis, PieceColor } from '../types/chess';
+import { gameAccuracy } from '../utils/evalMath';
+import { buildAnalysis } from '../utils/moveAnalysis';
 
 /**
  * Stockfish 19 (lite, single-threaded WASM build) served from /public.
@@ -14,9 +15,11 @@ export interface SearchOptions {
   skill?: number;
   movetimeMs?: number;
   timeoutMs?: number;
+  /** Number of principal variations to return (1 or 2 is sufficient for review). */
+  multiPv?: number;
 }
 
-export type SearchResult = EvalSnapshot & { bestMove: string | null };
+export type SearchResult = Omit<EvalSnapshot, 'bestMove'> & { bestMove: string | null };
 
 type LineListener = (line: string) => void;
 
@@ -59,38 +62,9 @@ function replayGame(uciMoves: string[]): { chess: Chess; positions: Chess[]; par
   return { chess, positions, parsed };
 }
 
-function buildAnalysis(snapshots: EvalSnapshot[], parsed: { uci: string; san: string; color: PieceColor }[]): AnalysisResult[] {
-  const results: AnalysisResult[] = [];
-  let moveNumber = 1;
-
-  for (let i = 0; i < parsed.length; i++) {
-    const { uci, san, color } = parsed[i];
-    const before = snapshots[i];
-    const after = snapshots[i + 1];
-    const wpBefore = winProbForColor(before, color);
-    const wpAfter = winProbForColor(after, color);
-    const winProbLoss = Math.max(0, wpBefore - wpAfter);
-    const isBestMove = !!before.bestMove && before.bestMove.slice(0, 4) === uci.slice(0, 4);
-    const classification = classifyMove({ winProbLoss, isBestMove, wpBefore, wpAfter });
-
-    results.push({
-      ply: i,
-      moveNumber,
-      san,
-      uci,
-      color,
-      classification,
-      evalBefore: before,
-      evalAfter: after,
-      winProbLoss,
-      accuracy: moveAccuracy(winProbLoss),
-      isBestMove,
-    });
-
-    if (color === 'black') moveNumber += 1;
-  }
-
-  return results;
+export interface OpeningSource {
+  eco?: string;
+  ecoUrl?: string;
 }
 
 export class StockfishEngine {
@@ -100,12 +74,15 @@ export class StockfishEngine {
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
   private cancelActiveSearch: (() => void) | null = null;
+  private skillLevel = 20;
+  private multiPv = 1;
 
   get isReady(): boolean {
     return this.worker !== null && this.initPromise !== null && !this.disposed;
   }
 
   init(): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error('Engine has been disposed'));
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = new Promise<void>((resolve, reject) => {
@@ -171,6 +148,9 @@ export class StockfishEngine {
     const depth = options.depth ?? 12;
 
     return this.enqueue(async () => {
+      const terminal = terminalEvaluation(new Chess(fen));
+      if (terminal) return { ...terminal, bestMove: null };
+
       await this.init();
       return new Promise<SearchResult>((resolve, reject) => {
         const worker = this.worker;
@@ -180,6 +160,7 @@ export class StockfishEngine {
         }
 
         let last: EvalSnapshot = { cp: 0, mate: null, depth: 0, pv: [] };
+        const rankedLines = new Map<number, EngineLine>();
         let finished = false;
 
         const finish = (bestMove: string | null) => {
@@ -188,10 +169,15 @@ export class StockfishEngine {
           this.listeners.delete(onLine);
           this.cancelActiveSearch = null;
           clearTimeout(timer);
+          const alternatives = Array.from(rankedLines.entries())
+            .filter(([rank]) => rank > 1)
+            .sort(([a], [b]) => a - b)
+            .map(([, snapshot]) => snapshot);
           resolve({
             ...last,
             bestMove: bestMove ?? last.pv[0] ?? null,
             pv: last.pv,
+            alternatives: alternatives.length > 0 ? alternatives : undefined,
           });
         };
 
@@ -199,17 +185,23 @@ export class StockfishEngine {
           if (line.startsWith('info ')) {
             if (!line.includes('score ')) return;
             const depthMatch = line.match(/ depth (\d+)/);
+            const multiPvMatch = line.match(/ multipv (\d+)/);
             const cpMatch = line.match(/score cp (-?\d+)/);
             const mateMatch = line.match(/score mate (-?\d+)/);
             const pvMatch = line.match(/ pv (.+)$/);
             if (!cpMatch && !mateMatch) return;
 
-            last = {
+            const rank = multiPvMatch ? parseInt(multiPvMatch[1], 10) : 1;
+            const previous = rankedLines.get(rank) ?? last;
+            const snapshot: EngineLine = {
               cp: cpMatch ? toWhitePov(parseInt(cpMatch[1], 10), fen) : null,
               mate: mateMatch ? toWhitePov(parseInt(mateMatch[1], 10), fen) : null,
-              depth: depthMatch ? parseInt(depthMatch[1], 10) : last.depth,
-              pv: pvMatch ? pvMatch[1].trim().split(/\s+/) : last.pv,
+              depth: depthMatch ? parseInt(depthMatch[1], 10) : previous.depth,
+              pv: pvMatch ? pvMatch[1].trim().split(/\s+/) : previous.pv,
+              bestMove: pvMatch ? pvMatch[1].trim().split(/\s+/)[0] : previous.bestMove,
             };
+            rankedLines.set(rank, snapshot);
+            if (rank === 1) last = snapshot;
           } else if (line.startsWith('bestmove')) {
             const parts = line.split(/\s+/);
             finish(parts[1] && parts[1] !== '(none)' ? parts[1] : null);
@@ -228,9 +220,15 @@ export class StockfishEngine {
         this.cancelActiveSearch = () => finish(null);
         this.listeners.add(onLine);
 
-        if (options.skill !== undefined) {
-          const skill = Math.max(0, Math.min(20, Math.round(options.skill)));
+        const skill = options.skill === undefined ? 20 : Math.max(0, Math.min(20, Math.round(options.skill)));
+        if (skill !== this.skillLevel) {
+          this.skillLevel = skill;
           worker.postMessage(`setoption name Skill Level value ${skill}`);
+        }
+        const multiPv = Math.max(1, Math.min(2, Math.round(options.multiPv ?? 1)));
+        if (multiPv !== this.multiPv) {
+          this.multiPv = multiPv;
+          worker.postMessage(`setoption name MultiPV value ${multiPv}`);
         }
         worker.postMessage(`position fen ${fen}`);
         worker.postMessage(options.movetimeMs ? `go movetime ${options.movetimeMs}` : `go depth ${depth}`);
@@ -245,10 +243,17 @@ export class StockfishEngine {
 
   /**
    * Analyze a whole game. Evaluates every position once (n+1 searches for n moves).
+   * Book moves are classified against the opening book for `options.opening`.
    */
   async analyzeGame(
     uciMoves: string[],
-    options: { depth: number; onProgress?: (done: number, total: number) => void },
+    options: {
+      depth: number;
+      opening?: OpeningSource;
+      onProgress?: (done: number, total: number) => void;
+      /** Return true to abort the analysis between positions (e.g. on unmount). */
+      shouldCancel?: () => boolean;
+    },
   ): Promise<GameAnalysis> {
     await this.init();
 
@@ -256,26 +261,26 @@ export class StockfishEngine {
     const snapshots: EvalSnapshot[] = [];
 
     for (let i = 0; i < positions.length; i += 1) {
+      if (options.shouldCancel?.() || this.disposed) throw new Error('Analysis cancelled');
       const terminal = terminalEvaluation(positions[i]);
       if (terminal) {
         snapshots.push(terminal);
       } else {
-        const result = await this.search(positions[i].fen(), { depth: options.depth });
+        const result = await this.search(positions[i].fen(), { depth: options.depth, multiPv: 2 });
+        if (options.shouldCancel?.() || this.disposed) throw new Error('Analysis cancelled');
         const { bestMove, ...snapshot } = result;
         snapshots.push({ ...snapshot, bestMove: bestMove ?? undefined });
       }
       options.onProgress?.(i + 1, positions.length);
     }
 
-    const results = buildAnalysis(snapshots, parsed);
-    const averageAccuracy = (moves: AnalysisResult[]) =>
-      moves.length === 0 ? 0 : moves.reduce((sum, move) => sum + move.accuracy, 0) / moves.length;
+    const results = buildAnalysis(snapshots, parsed, options.opening);
 
     return {
       results,
       snapshots,
-      whiteAccuracy: averageAccuracy(results.filter((r) => r.color === 'white')),
-      blackAccuracy: averageAccuracy(results.filter((r) => r.color === 'black')),
+      whiteAccuracy: gameAccuracy(results.filter((r) => r.color === 'white')),
+      blackAccuracy: gameAccuracy(results.filter((r) => r.color === 'black')),
       depth: options.depth,
     };
   }

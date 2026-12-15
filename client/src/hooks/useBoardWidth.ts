@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 export interface BoardSize {
   width: number;
@@ -13,6 +13,10 @@ export interface BoardSize {
  * later (e.g. after a game is selected) or when the user switches modes.
  * The available width is measured from the real rendered eval bar and gap,
  * so the board can never overflow its column and collide with the move list.
+ *
+ * The observer lifecycle lives entirely in the callback ref (React calls it
+ * with `null` when the row unmounts), so it also survives StrictMode's
+ * mount -> cleanup -> mount cycle and keeps tracking viewport resizes.
  */
 export function useBoardWidth(maxWidth = 600, minWidth = 220): BoardSize {
   const [width, setWidth] = useState(maxWidth);
@@ -59,18 +63,6 @@ export function useBoardWidth(maxWidth = 600, minWidth = 220): BoardSize {
       observerRef.current = observer;
     },
     [maxWidth, minWidth],
-  );
-
-  useEffect(
-    () => () => {
-      observerRef.current?.disconnect();
-      observerRef.current = null;
-      if (frameRef.current !== null) {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = null;
-      }
-    },
-    [],
   );
 
   return { width, ref };

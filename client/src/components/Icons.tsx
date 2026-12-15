@@ -68,6 +68,28 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function ArrowLeftIcon(props: IconProps) {
+  return (
+    <svg {...base} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M19 12H5M11 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+/** Green bishop brand mark used in the top bar and as the app icon. */
+export function BishopIcon(props: IconProps) {
+  return (
+    <svg {...base} viewBox="0 0 24 24" fill="currentColor" {...props}>
+      <circle cx="12" cy="3" r="1.5" />
+      <path d="M12 4.7c-3.2 2.2-5.7 4.9-5.7 7.8 0 1.9 1.1 3.4 2.9 4.3h5.6c1.8-.9 2.9-2.4 2.9-4.3 0-2.9-2.5-5.6-5.7-7.8Z" />
+      <path d="M14.1 8.1 10.6 11.7" fill="none" stroke="var(--bishop-slit, #1f1e1b)" strokeWidth="1.35" strokeLinecap="round" />
+      <rect x="7.8" y="16.6" width="8.4" height="1.8" rx="0.9" />
+      <path d="M9 18.4h6l.8 2.1H8.2L9 18.4Z" />
+      <rect x="6.3" y="20.3" width="11.4" height="2" rx="0.9" />
+    </svg>
+  );
+}
+
 export function ChessKnightIcon(props: IconProps) {
   return (
     <svg {...base} width={22} height={22} viewBox="0 0 24 24" fill="currentColor" {...props}>

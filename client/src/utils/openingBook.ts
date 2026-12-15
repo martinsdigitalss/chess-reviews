@@ -1,7 +1,9 @@
 /**
  * Opening detection from ECO codes and move sequences.
- * Provides progressive identification: broad category early, specific by moves 5-7.
+ * Provides progressive identification: broad category early, specific by moves 5-7,
+ * plus opening-book lines used to classify Book moves.
  */
+import { OPENING_BOOK_LINES } from './openingBookData';
 
 // Common ECO code to opening name mapping (abridged for common openings)
 const ECO_OPENINGS: Record<string, { name: string; category: string }> = {
@@ -725,4 +727,63 @@ export function getConfidenceColor(confidence: OpeningInfo['confidence']): strin
     case 'developing': return '#f0c15c';
     case 'identified': return '#81b64c';
   }
+}
+
+/* ============================================================
+   Opening book — common moves for each opening family
+   ============================================================ */
+
+const BOOK_LOOKUP = new Map<string, string[]>();
+for (const [family, lines] of Object.entries(OPENING_BOOK_LINES)) {
+  BOOK_LOOKUP.set(family.toLowerCase(), lines);
+}
+
+function normalizeSan(san: string): string {
+  return san
+    .replace(/[!?]+/g, '')
+    .replace(/0-0-0/g, 'O-O-O')
+    .replace(/0-0/g, 'O-O')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Common book lines (SAN) for an opening family, if available. */
+export function getOpeningBookLines(family: string | undefined): string[] {
+  if (!family) return [];
+  return BOOK_LOOKUP.get(family.trim().toLowerCase()) ?? [];
+}
+
+export interface BookMoveCheck {
+  eco?: string;
+  ecoUrl?: string;
+  /** SAN moves of the game up to and including the move being checked. */
+  historySans: string[];
+  /** Number of plies played including this move (1-based). */
+  ply: number;
+}
+
+/**
+ * A move is a Book move when the game so far (including this move) matches a
+ * prefix of any common line in the detected opening family's book.
+ */
+export function isBookMove({ eco, ecoUrl, historySans, ply }: BookMoveCheck): boolean {
+  if (ply <= 0 || historySans.length < ply) return false;
+  const opening = getOpeningInfo(eco, ply, ecoUrl);
+  const lines = getOpeningBookLines(opening.family);
+  if (lines.length === 0) return false;
+  const played = historySans.slice(0, ply).map(normalizeSan);
+  return lines.some((line) => {
+    const tokens = line.split(/\s+/).filter(Boolean).map(normalizeSan);
+    if (played.length > tokens.length) return false;
+    for (let i = 0; i < played.length; i += 1) {
+      if (played[i] !== tokens[i]) return false;
+    }
+    return true;
+  });
+}
+
+/** Opening book summary for a game's opening (family + common lines). */
+export function getOpeningBook(eco?: string, ecoUrl?: string): { family: string; lines: string[] } {
+  const opening = getOpeningInfo(eco, 6, ecoUrl);
+  return { family: opening.family, lines: getOpeningBookLines(opening.family) };
 }
