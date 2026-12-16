@@ -96,6 +96,10 @@ interface BoardAnnotationsProps {
   classification: MoveClassification | null;
   /** Destination square of the current move. */
   toSquare?: string | null;
+  /** True while the engine is reviewing a freshly played branch move. */
+  analyzing?: boolean;
+  /** Destination square of the branch move that is currently being analyzed. */
+  analyzingToSquare?: string | null;
 }
 
 /**
@@ -103,17 +107,44 @@ interface BoardAnnotationsProps {
  * treatment: a small colored circle anchored inside its bottom-right corner.
  * The explanation chip stays at the bottom-left of the board. Rendering only
  * the current move means the annotation clears as soon as the position changes.
+ *
+ * While a branch move is being reviewed, the same chip and marker turn into
+ * the loading state, so the spinner sits exactly where the classification
+ * badge appears once the engine is done.
  */
-export function BoardAnnotations({ boardWidth, orientation, classification, toSquare }: BoardAnnotationsProps) {
+export function BoardAnnotations({
+  boardWidth,
+  orientation,
+  classification,
+  toSquare,
+  analyzing = false,
+  analyzingToSquare = null,
+}: BoardAnnotationsProps) {
   const meta = classification ? classificationMeta(classification) : null;
   const grid = classification && toSquare ? squareToGrid(toSquare, orientation) : null;
+  const analyzingGrid = analyzing && analyzingToSquare
+    ? squareToGrid(analyzingToSquare, orientation)
+    : null;
   const square = boardWidth / 8;
   const diameter = Math.max(16, Math.min(26, Math.round(square * 0.32)));
   const fontSize = Math.max(9, Math.min(13, Math.round(diameter * 0.5)));
 
   return (
     <>
-      {classification && meta && (
+      {analyzing && (
+        <div
+          className="board-class-chip board-analysis-loading"
+          role="status"
+          aria-live="polite"
+          data-testid="board-branch-analyzing"
+        >
+          <span className="board-class-symbol" aria-hidden="true">
+            <span className="analysis-spinner analysis-spinner-sm" />
+          </span>
+          <span className="board-class-label">Analyzing…</span>
+        </div>
+      )}
+      {!analyzing && classification && meta && (
         <div
           className={`board-class-chip ${classificationClass(classification)}`}
           data-classification={classification}
@@ -140,6 +171,23 @@ export function BoardAnnotations({ boardWidth, orientation, classification, toSq
           aria-label={`${meta.name} move to ${toSquare}`}
         >
           {classification === 'book' ? <BookGlyph /> : meta.symbol}
+        </span>
+      )}
+      {analyzing && analyzingToSquare && analyzingGrid && (
+        <span
+          className="move-class-circle board-analysis-loading"
+          data-square={analyzingToSquare}
+          data-testid="board-branch-analyzing-marker"
+          style={{
+            left: (analyzingGrid.col + 1) * square - diameter - 3,
+            top: (analyzingGrid.row + 1) * square - diameter - 3,
+            width: diameter,
+            height: diameter,
+            fontSize,
+          }}
+          aria-label={`Analyzing branch move to ${analyzingToSquare}`}
+        >
+          <span className="analysis-spinner analysis-spinner-sm" aria-hidden="true" />
         </span>
       )}
     </>

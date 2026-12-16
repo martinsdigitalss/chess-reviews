@@ -21,7 +21,6 @@ interface AnalysisMoveListProps {
   activePly: number;
   greatPlies: ReadonlySet<number>;
   showcasePlies: ReadonlySet<number>;
-  branchAnalyzing: boolean;
   onSeekMain: (ply: number) => void;
   onSeekBranch: (ply: number) => void;
   onReturnToMain: () => void;
@@ -71,7 +70,6 @@ interface MoveButtonProps {
   branch?: boolean;
   showcase?: boolean;
   great?: boolean;
-  pending?: boolean;
   onSeek: (ply: number) => void;
 }
 
@@ -83,7 +81,6 @@ function MoveButton({
   branch = false,
   showcase = false,
   great = false,
-  pending = false,
   onSeek,
 }: MoveButtonProps) {
   const moveNumber = Math.ceil(ply / 2);
@@ -91,10 +88,8 @@ function MoveButton({
   const meta = result ? classificationMeta(result.classification) : null;
   const title = result && meta
     ? `${move.san} — ${meta.name} (${formatEvaluation(result.evalAfter)}, ${formatAccuracy(result.accuracy)} accuracy)${showcase ? ' — Great Move Moment' : ''}`
-    : pending
-      ? `${move.san} — Analyzing…`
-      : move.san;
-  const ariaLabel = `${movePrefix} ${move.san}${meta ? `, ${meta.name}` : ''}${showcase ? ', Great Move Moment' : ''}${pending ? ', analyzing' : ''}${branch ? ', branch move' : ''}`;
+    : move.san;
+  const ariaLabel = `${movePrefix} ${move.san}${meta ? `, ${meta.name}` : ''}${showcase ? ', Great Move Moment' : ''}${branch ? ', branch move' : ''}`;
 
   return (
     <button
@@ -111,15 +106,7 @@ function MoveButton({
       aria-current={active ? 'true' : undefined}
     >
       <span className="review-move-san">{move.san}</span>
-      {pending ? (
-        <span
-          className="analysis-spinner analysis-spinner-sm"
-          aria-hidden="true"
-          data-testid="branch-cell-spinner"
-        />
-      ) : result ? (
-        <ClassificationIcon classification={result.classification} size={20} />
-      ) : null}
+      {result ? <ClassificationIcon classification={result.classification} size={20} /> : null}
     </button>
   );
 }
@@ -136,7 +123,6 @@ export function AnalysisMoveList({
   activePly,
   greatPlies,
   showcasePlies,
-  branchAnalyzing,
   onSeekMain,
   onSeekBranch,
   onReturnToMain,
@@ -172,8 +158,6 @@ export function AnalysisMoveList({
     const move = variation.moves[index];
     const ply = variation.startPly + index + 1;
     const result = variation.results[index] ?? null;
-    const pending =
-      !result && branchAnalyzing && index === variation.moves.length - 1;
     return (
       <MoveButton
         key={`branch-${variation.id}-${ply}`}
@@ -182,7 +166,6 @@ export function AnalysisMoveList({
         ply={ply}
         active={activePly === ply}
         branch
-        pending={pending}
         onSeek={onSeekBranch}
       />
     );
@@ -206,7 +189,6 @@ export function AnalysisMoveList({
       key={`branch-${variation.id}`}
       data-testid="branch-block"
       data-start-ply={variation.startPly}
-      data-analyzing={branchAnalyzing || undefined}
       role="group"
       aria-label={`Branch ${branchPointLabel}`}
     >
@@ -233,17 +215,6 @@ export function AnalysisMoveList({
           {renderBranchCell(row.blackIndex)}
         </div>
       ))}
-      {branchAnalyzing && (
-        <div
-          className="branch-analyzing-row"
-          role="status"
-          aria-live="polite"
-          data-testid="branch-analyzing"
-        >
-          <span className="analysis-spinner" aria-hidden="true" />
-          <span>Analyzing…</span>
-        </div>
-      )}
     </div>
   ) : null;
 

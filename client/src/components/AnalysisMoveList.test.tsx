@@ -106,7 +106,6 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={4}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing={false}
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
@@ -149,7 +148,6 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={1}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing={false}
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
@@ -172,7 +170,6 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={3}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing={false}
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
@@ -187,14 +184,14 @@ describe('AnalysisMoveList inline branches', () => {
     expect(evenMarkup).toContain('Branch after 1... e5');
   });
 
-  it('shows a clear Analyzing… spinner in the branch block and on the pending move, then clears it', () => {
+  it('keeps the analysis loading state out of the move list', () => {
     const variation = branchMove(
       4,
       3,
       [move('d6', 'd7d6', 'black')],
       [null],
     );
-    const analyzingMarkup = renderToStaticMarkup(
+    const markup = renderToStaticMarkup(
       <AnalysisMoveList
         timeline={TIMELINE}
         results={MAIN_RESULTS}
@@ -202,18 +199,17 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={4}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
       />,
     );
-    expect(analyzingMarkup).toContain('data-testid="branch-analyzing"');
-    expect(analyzingMarkup).toContain('role="status"');
-    expect(analyzingMarkup).toContain('Analyzing…');
-    expect(analyzingMarkup).toContain('data-testid="branch-cell-spinner"');
-    expect(analyzingMarkup).toContain('data-analyzing="true"');
-    expect(analyzingMarkup).toContain('analysis-spinner');
+    // The spinner/label belongs on the board, not in the move list.
+    expect(markup).not.toContain('Analyzing');
+    expect(markup).not.toContain('analysis-spinner');
+    expect(markup).not.toContain('branch-cell-spinner');
+    expect(markup).toContain('data-testid="branch-block"');
+    expect(buttonWithPly(markup, 4, true)).not.toContain('data-classification');
 
     const readyVariation = branchMove(
       4,
@@ -229,15 +225,12 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={4}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing={false}
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
       />,
     );
-    expect(readyMarkup).not.toContain('data-testid="branch-analyzing"');
-    expect(readyMarkup).not.toContain('data-testid="branch-cell-spinner"');
-    expect(readyMarkup).not.toContain('Analyzing…');
+    expect(readyMarkup).not.toContain('Analyzing');
     expect(buttonWithPly(readyMarkup, 4, true)).toContain('data-classification="inaccuracy"');
   });
 
@@ -251,7 +244,6 @@ describe('AnalysisMoveList inline branches', () => {
         activePly={3}
         greatPlies={new Set<number>()}
         showcasePlies={new Set<number>()}
-        branchAnalyzing={false}
         onSeekMain={() => {}}
         onSeekBranch={() => {}}
         onReturnToMain={() => {}}
