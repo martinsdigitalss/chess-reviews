@@ -11,6 +11,7 @@ import {
   buildAnalysis,
   convertBestToGreat,
   createMoveAnalysis,
+  getBestMoveCorrection,
   selectBestMoveShowcase,
 } from './moveAnalysis';
 
@@ -26,7 +27,7 @@ function evaluation(cp: number | null, options: Partial<EvalSnapshot> = {}): Eva
 
 function reviewedMove(
   classification: MoveClassification,
-  cpLoss: number,
+  winProbLoss: number,
   accuracy: number,
   color: PieceColor = 'white',
 ): AnalysisResult {
@@ -41,8 +42,8 @@ function reviewedMove(
     classification,
     evalBefore,
     evalAfter,
-    winProbLoss: 0,
-    centipawnLoss: cpLoss,
+    winProbLoss,
+    centipawnLoss: winProbLoss * 5,
     accuracy,
     isBestMove: classification === 'best',
     isBookMove: classification === 'book',
@@ -252,24 +253,39 @@ describe('Brilliant requires a sound piece sacrifice', () => {
   });
 });
 
-describe('centipawn-weighted accuracy', () => {
-  it('penalizes real evaluation loss instead of inflating routine moves', () => {
-    expect(moveAccuracy(0)).toBe(100);
-    expect(moveAccuracy(100)).toBeCloseTo(64.1, 0.5);
-    expect(moveAccuracy(300)).toBeCloseTo(26.4, 0.5);
-    expect(moveAccuracy(500)).toBeLessThan(12);
+describe('win-probability accuracy', () => {
+  it('scores a perfect game at the top of the compressed range', () => {
+    const moves = Array.from({ length: 20 }, () => reviewedMove('best', 0, 100));
+    expect(gameAccuracy(moves)).toBeCloseTo(95, 1);
   });
 
   it('does not let many perfect moves average away a severe blunder', () => {
-    const moves = Array.from({ length: 9 }, () => reviewedMove('best', 0, 100));
-    moves.push(reviewedMove('blunder', 500, moveAccuracy(500)));
+    const moves = Array.from({ length: 19 }, () => reviewedMove('best', 0, 100));
+    moves.push(reviewedMove('blunder', 100, moveAccuracy(100)));
     const plainAverage = moves.reduce((sum, move) => sum + move.accuracy, 0) / moves.length;
-    expect(gameAccuracy(moves)).toBeLessThan(plainAverage - 10);
-    expect(gameAccuracy(moves)).toBeLessThan(85);
+    const score = gameAccuracy(moves);
+    expect(score).toBeLessThan(plainAverage - 25);
+    expect(score).toBeGreaterThanOrEqual(50);
   });
 
-  it('keeps a clean game at 100', () => {
-    expect(gameAccuracy(Array.from({ length: 20 }, () => reviewedMove('best', 0, 100)))).toBe(100);
+  it('measures the same pawn loss differently in equal and winning positions', () => {
+    const equal = createMoveAnalysis({
+      ply: 0,
+      move: { uci: 'd2d4', san: 'd4', color: 'white' },
+      before: evaluation(0),
+      after: evaluation(-100),
+      historySans: ['d4'],
+    });
+    const winning = createMoveAnalysis({
+      ply: 0,
+      move: { uci: 'd2d4', san: 'd4', color: 'white' },
+      before: evaluation(600),
+      after: evaluation(500),
+      historySans: ['d4'],
+    });
+    expect(equal.centipawnLoss).toBe(winning.centipawnLoss);
+    expect(equal.winProbLoss).toBeGreaterThan(winning.winProbLoss);
+    expect(equal.accuracy).toBeLessThan(winning.accuracy);
   });
 });
 
@@ -328,6 +344,34 @@ describe('shared full-game and variation analysis', () => {
     expect(showcase).toHaveLength(3);
     expect(showcase.every(({ move }) => move.classification === 'great')).toBe(true);
     expect(showcase[0].onlyMoveGap).toBeGreaterThanOrEqual(showcase[2].onlyMoveGap);
+  });
+});
+
+describe('best-move correction arrows', () => {
+  it('points at the engine move for near-best moves that were not the best choice', () => {
+    const excellent = {
+      ...reviewedMove('excellent', 0, 100),
+      evalBefore: evaluation(20, { bestMove: 'g1f3', pv: ['g1f3'] }),
+    };
+    expect(getBestMoveCorrection(excellent)).toEqual(['g1', 'f3', '#e74c3c']);
+  });
+
+  it('does not draw an arrow when the played move was the engine choice', () => {
+    const best = {
+      ...reviewedMove('best', 0, 100),
+      evalBefore: evaluation(20, { bestMove: 'g1f3', pv: ['g1f3'] }),
+      isBestMove: true,
+    };
+    expect(getBestMoveCorrection(best)).toBeNull();
+    expect(getBestMoveCorrection(null)).toBeNull();
+  });
+
+  it('falls back to the principal variation when no explicit best move is stored', () => {
+    const good = {
+      ...reviewedMove('good', 0, 100),
+      evalBefore: evaluation(20, { pv: ['d2d4'] }),
+    };
+    expect(getBestMoveCorrection(good)).toEqual(['d2', 'd4', '#e74c3c']);
   });
 });
 

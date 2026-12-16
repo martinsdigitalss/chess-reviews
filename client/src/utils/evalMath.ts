@@ -45,58 +45,61 @@ export function formatEvaluation(evaluation: EvalSnapshot | null | undefined): s
 }
 
 /**
- * Per-move accuracy driven by actual evaluation loss rather than a generous
- * average of win-probability scores. A 100 cp error is about 64 accuracy, while
- * a 300 cp error is about 26. Exact engine choices and book moves score 100.
+ * Per-move accuracy from the win probability the move gave away.
+ *
+ * The curve is the CAPS2-style exponential fit used by win-probability based
+ * reviews: small drops in winning chances keep the move near 100, while a
+ * large drop collapses the score. Because the input is win probability and
+ * not raw centipawns, losing a pawn in an equal position hurts far more than
+ * losing the same pawn in a position that is already completely won.
+ *
+ * `winProbLoss` is measured in percentage points (0-100).
  */
-export function moveAccuracy(cpLoss: number, classification?: MoveClassification): number {
-  if (classification && ['book', 'brilliant', 'great', 'best'].includes(classification)) return 100;
-  const loss = Math.max(0, Math.min(MATE_VALUE_CP, cpLoss));
-  return Math.max(0, Math.min(100, 100 * Math.exp(-loss / 225)));
+const ACCURACY_SCALE = 103.1668;
+const ACCURACY_DECAY = 0.04354;
+const ACCURACY_OFFSET = 3.1669;
+
+export function moveAccuracy(winProbLoss: number): number {
+  const loss = Math.max(0, Math.min(100, winProbLoss));
+  const accuracy = ACCURACY_SCALE * Math.exp(-ACCURACY_DECAY * loss) - ACCURACY_OFFSET;
+  return Math.max(0, Math.min(100, accuracy));
 }
 
-const ACCURACY_CLASS_WEIGHT: Record<MoveClassification, number> = {
-  brilliant: 1,
-  great: 1,
-  best: 1,
-  excellent: 1,
-  good: 1,
-  // Routine theory should not hide a player's middlegame errors.
-  book: 0.8,
-  inaccuracy: 1.1,
-  mistake: 1.25,
-  miss: 1.35,
-  blunder: 1.5,
-};
+/**
+ * Compress a raw 0-100 game score into the 50-95 "school grade" range.
+ * A perfect game lands on 95 and a catastrophic one never drops below 50,
+ * which keeps scores readable and comparable instead of clustering at the
+ * extremes.
+ */
+export function compressGameAccuracy(rawAccuracy: number): number {
+  const raw = Math.max(0, Math.min(100, rawAccuracy));
+  return 50 + raw * 0.45;
+}
 
 /**
- * Game accuracy uses severity/classification weighting and blends a weighted
- * harmonic mean with a weighted arithmetic mean. Unlike a plain average, a
- * long run of routine 100s cannot erase a few game-changing mistakes.
+ * Game accuracy is a weighted harmonic mean of the move accuracies:
+ *  - the harmonic mean punishes big mistakes far more than a linear average,
+ *  - moves that gave up a lot of winning chance carry more weight,
+ *  - the result is compressed into the 50-95 CAPS2-style range.
  *
- * Chess.com does not publish its complete proprietary formula, so this is a
- * calibrated approximation on the same 0-100 scale, not a claim of parity.
+ * The formula follows the published win-probability accuracy model rather
+ * than a proprietary service's exact implementation.
  */
 export function gameAccuracy(moves: AnalysisResult[]): number {
   if (moves.length === 0) return 0;
 
   let totalWeight = 0;
-  let weightedSum = 0;
-  let harmonicDenominator = 0;
-
+  let weightedReciprocal = 0;
   for (const move of moves) {
-    const severityWeight = 1 + Math.min(1, Math.max(0, move.centipawnLoss) / 500);
-    const weight = ACCURACY_CLASS_WEIGHT[move.classification] * severityWeight;
-    const accuracy = Math.max(0, Math.min(100, move.accuracy));
+    // A floor of 1 keeps a single 0% move from producing a division by zero.
+    const accuracy = Math.max(1, Math.min(100, move.accuracy));
+    const weight = 1 + Math.min(1, Math.max(0, move.winProbLoss) / 25);
     totalWeight += weight;
-    weightedSum += weight * accuracy;
-    // Avoid one zero making the entire harmonic term mathematically meaningless.
-    harmonicDenominator += weight / Math.max(5, accuracy);
+    weightedReciprocal += weight / accuracy;
   }
 
-  const arithmetic = weightedSum / totalWeight;
-  const harmonic = totalWeight / harmonicDenominator;
-  return Math.max(0, Math.min(100, 0.55 * harmonic + 0.45 * arithmetic));
+  const raw = totalWeight / weightedReciprocal;
+  return compressGameAccuracy(raw);
 }
 
 export interface ClassifyMoveParams {

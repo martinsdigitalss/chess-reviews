@@ -95,7 +95,7 @@ export function createMoveAnalysis({
     evalAfter: after,
     winProbLoss,
     centipawnLoss: cpLoss,
-    accuracy: moveAccuracy(cpLoss, classification),
+    accuracy: moveAccuracy(winProbLoss),
     isBestMove,
     isBookMove: isBook,
   };
@@ -151,6 +151,21 @@ export function buildAnalysis(
   }
 
   return results;
+}
+
+/** Arrow drawn on the board: [from, to, color]. */
+export type CorrectionArrow = [string, string, string];
+
+/**
+ * The engine's preferred move when the played move was not the engine's top
+ * choice. Every non-best move qualifies — including near-best moves such as
+ * Excellent or Good — because the better move was still available.
+ */
+export function getBestMoveCorrection(result: AnalysisResult | null): CorrectionArrow | null {
+  if (!result || result.isBestMove) return null;
+  const best = result.evalBefore.bestMove ?? result.evalBefore.pv[0];
+  if (!best || best.length < 4) return null;
+  return [best.slice(0, 2), best.slice(2, 4), '#e74c3c'];
 }
 
 export interface ShowcaseMove {
