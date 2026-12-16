@@ -2,7 +2,7 @@
 import { Chess } from 'chess.js';
 type Square = string;
 type CustomSquareStyles = Record<string, Record<string, string | number>>;
-import { StockfishEngine } from '../services/stockfish';
+import { StockfishEngine, terminalEvaluation } from '../services/stockfish';
 import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
 import { chooseBotMove } from '../utils/botPlay';
@@ -80,6 +80,7 @@ export function PlayBot({ settings }: PlayBotProps) {
   const [botId, setBotId] = useState(DEFAULT_BOT_ID);
   const [thinking, setThinking] = useState(false);
   const [evaluation, setEvaluation] = useState<EvalSnapshot | null>(null);
+  const [evalPending, setEvalPending] = useState(false);
   const [selected, setSelected] = useState<Square | null>(null);
   const [targets, setTargets] = useState<Square[]>([]);
   const [lastMove, setLastMove] = useState<[Square, Square] | null>(null);
@@ -114,20 +115,36 @@ export function PlayBot({ settings }: PlayBotProps) {
     };
   }, []);
 
-  // Quick evaluation for the eval bar
+  // Quick White-POV evaluation for the eval bar. Finished games always show
+  // their real terminal evaluation instead of a stale pre-move score.
   useEffect(() => {
-    if (!engineReady) return;
-    if (gameRef.current.isGameOver()) return;
+    if (!engineReady) {
+      setEvalPending(false);
+      return;
+    }
+    const current = gameRef.current;
+    const terminal = terminalEvaluation(current);
+    if (terminal) {
+      setEvaluation(terminal);
+      setEvalPending(false);
+      return;
+    }
+
     let stale = false;
-    const currentFen = gameRef.current.fen();
+    const currentFen = current.fen();
+    setEvaluation(null);
+    setEvalPending(true);
     const timer = setTimeout(async () => {
       try {
         const result = await engineRef.current?.search(currentFen, { depth: 9, timeoutMs: 8000 });
-        if (!stale && result) setEvaluation(result);
+        if (!stale) {
+          if (result) setEvaluation(result);
+          setEvalPending(false);
+        }
       } catch {
-        /* engine disposed */
+        if (!stale) setEvalPending(false);
       }
-    }, 250);
+    }, 200);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -241,7 +258,6 @@ export function PlayBot({ settings }: PlayBotProps) {
     setSelected(null);
     setTargets([]);
     setLastMove(null);
-    setEvaluation(null);
     setThinking(false);
     setHumanColor(color);
   }, [humanColor]);
@@ -306,7 +322,7 @@ export function PlayBot({ settings }: PlayBotProps) {
         </div>
 
         <div className="board-row" ref={boardWidth.ref}>
-          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation={orientation} thinking={thinking} />
+          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation={orientation} thinking={!engineReady || evalPending} />
           <ChessBoard
             fen={fen}
             boardWidth={boardWidth.width}

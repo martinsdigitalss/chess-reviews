@@ -1,4 +1,5 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import {
   ANALYSIS_DEPTHS,
   type AnalysisSession,
@@ -8,7 +9,7 @@ import {
   type GameWithMeta,
 } from '../types/chess';
 import { fetchAllGamesWithMeta, fetchPlayer, sanitizeUsername, ChessComNotFoundError, ChessComApiError } from '../services/chessComApi';
-import { reviewEngine } from '../services/stockfish';
+import { reviewEngine, terminalEvaluation } from '../services/stockfish';
 import { parsePGN, getPlayerColor, getPlayerResult, formatDate, formatTimeControl } from '../utils/pgnParser';
 import { buildTimeline, uciToSan, type GameTimeline } from '../utils/gameTimeline';
 import { formatEvaluation, whiteWinProbability } from '../utils/evalMath';
@@ -51,6 +52,7 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
 
   const [plyIndex, setPlyIndex] = useState(0); // 0 = start position
   const [liveEval, setLiveEval] = useState<EvalSnapshot | null>(null);
+  const [evalPending, setEvalPending] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1000);
@@ -124,22 +126,45 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
   }, [safePly, movesVerbose]);
 
   // Live evaluation for the eval bar while browsing (the full analysis runs on /analysis).
+  // Evaluations are always stored from White's point of view; finished positions
+  // (checkmate / draws) are resolved immediately without a search.
   useEffect(() => {
-    if (!engineReady || !selectedGame) return;
+    if (!active || !engineReady || !selectedGame) {
+      setEvalPending(false);
+      return;
+    }
+
+    let terminal: EvalSnapshot | null = null;
+    try {
+      terminal = terminalEvaluation(new Chess(currentFen));
+    } catch {
+      terminal = null;
+    }
+    if (terminal) {
+      setLiveEval(terminal);
+      setEvalPending(false);
+      return;
+    }
+
     let stale = false;
+    setLiveEval(null);
+    setEvalPending(true);
     const timer = setTimeout(async () => {
       try {
         const r = await reviewEngine.search(currentFen, { depth: 10, timeoutMs: 10000 });
-        if (!stale) setLiveEval(r);
+        if (!stale) {
+          setLiveEval(r);
+          setEvalPending(false);
+        }
       } catch {
-        /* ignore */
+        if (!stale) setEvalPending(false);
       }
-    }, 200);
+    }, 150);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [currentFen, engineReady, selectedGame]);
+  }, [currentFen, engineReady, selectedGame, active]);
 
   // Keep the active move visible inside the move list without scrolling the page.
   useEffect(() => {
@@ -400,7 +425,8 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
             </div>
 
             <div className="board-row" ref={boardWidth.ref}>
-              <EvalBar evaluation={liveEval} height={boardWidth.width} orientation={playerColor} thinking={!engineReady} />
+              <EvalBar evaluation={liveEval} height={boardWidth.width} orientation={playerColor} thinking={!engineReady || evalPending} />
+
               <ChessBoard
                 fen={currentFen}
                 boardWidth={boardWidth.width}

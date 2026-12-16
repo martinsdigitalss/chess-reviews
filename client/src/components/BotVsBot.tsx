@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { StockfishEngine } from '../services/stockfish';
+import { StockfishEngine, terminalEvaluation } from '../services/stockfish';
 import type { AppSettings, EvalSnapshot } from '../types/chess';
 import { formatEvaluation } from '../utils/evalMath';
 import { chooseBotMove } from '../utils/botPlay';
@@ -39,6 +39,7 @@ export function BotVsBot({ settings }: BotVsBotProps) {
   const [fen, setFen] = useState(() => gameRef.current.fen());
   const [history, setHistory] = useState<string[]>([]);
   const [evaluation, setEvaluation] = useState<EvalSnapshot | null>(null);
+  const [evalPending, setEvalPending] = useState(false);
   const [running, setRunning] = useState(false);
   const [thinkingSide, setThinkingSide] = useState<'white' | 'black' | null>(null);
   const [whiteBotId, setWhiteBotId] = useState(WHITE_DEFAULT);
@@ -102,7 +103,6 @@ export function BotVsBot({ settings }: BotVsBotProps) {
           promotion: (choice.promotion ?? undefined) as never,
         });
         if (!move) return false;
-        if (choice.evaluation) setEvaluation(choice.evaluation);
         setFen(game.fen());
         setHistory(game.history());
         return !game.isGameOver();
@@ -114,6 +114,43 @@ export function BotVsBot({ settings }: BotVsBotProps) {
     },
     [blackBotId, engineReady, whiteBotId],
   );
+
+  // Accurate White-POV evaluation of the position currently on the board.
+  // Terminal positions resolve immediately; played positions get a fresh search.
+  useEffect(() => {
+    if (!engineReady) {
+      setEvalPending(false);
+      return;
+    }
+    const current = gameRef.current;
+    const terminal = terminalEvaluation(current);
+    if (terminal) {
+      setEvaluation(terminal);
+      setEvalPending(false);
+      return;
+    }
+
+    let stale = false;
+    setEvaluation(null);
+    setEvalPending(true);
+    const timer = setTimeout(async () => {
+      try {
+        const engine = engineRef.current;
+        if (!engine) return;
+        const result = await engine.search(fen, { depth: 9, timeoutMs: 8000 });
+        if (!stale) {
+          setEvaluation(result);
+          setEvalPending(false);
+        }
+      } catch {
+        if (!stale) setEvalPending(false);
+      }
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [fen, engineReady]);
 
   // Game loop: each start/option change begins a fresh token so in-flight steps are dropped.
   useEffect(() => {
@@ -143,9 +180,11 @@ export function BotVsBot({ settings }: BotVsBotProps) {
 
   const resetBoard = useCallback(() => {
     gameRef.current = new Chess();
+    // The evaluation effect clears/replaces the eval whenever the FEN changes;
+    // if the board was already at the start position, the current start eval
+    // stays valid.
     setFen(gameRef.current.fen());
     setHistory([]);
-    setEvaluation(null);
   }, []);
 
   const reset = useCallback(() => {
@@ -211,7 +250,7 @@ export function BotVsBot({ settings }: BotVsBotProps) {
         </div>
 
         <div className="board-row" ref={boardWidth.ref}>
-          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation="white" thinking={!!thinkingSide} />
+          <EvalBar evaluation={evaluation} height={boardWidth.width} orientation="white" thinking={!engineReady || evalPending} />
           <ChessBoard
             fen={fen}
             boardWidth={boardWidth.width}
