@@ -1,8 +1,8 @@
 import type { EvalSnapshot, GameAnalysis } from '../types/chess';
 
 /** Versioned prefix so older cache formats can be ignored safely. */
-export const ANALYSIS_STORAGE_PREFIX = 'chess-review-analysis-v2-';
-const LEGACY_ANALYSIS_PREFIX = 'chess-review-analysis-';
+export const ANALYSIS_STORAGE_PREFIX = 'chess-review-analysis-v3-';
+const LEGACY_ANALYSIS_PREFIXES = ['chess-review-analysis-v2-', 'chess-review-analysis-'];
 
 export interface StoredAnalysis {
   /** PGN this cache belongs to; guards against a stale entry for the same URL. */
@@ -80,8 +80,10 @@ export function clearStoredAnalysis(gameUrl: string): void {
   if (!store) return;
   try {
     store.removeItem(analysisStorageKey(gameUrl));
-    // Clean up the previous unversioned format too.
-    store.removeItem(`${LEGACY_ANALYSIS_PREFIX}${gameUrl}`);
+    // Clean up older cache formats too.
+    for (const prefix of LEGACY_ANALYSIS_PREFIXES) {
+      store.removeItem(`${prefix}${gameUrl}`);
+    }
   } catch {
     /* storage unavailable */
   }

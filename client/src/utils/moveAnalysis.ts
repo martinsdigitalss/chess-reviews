@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import type {
   AnalysisResult,
   EvalSnapshot,
@@ -10,6 +11,9 @@ import {
   winProbForColor,
 } from './evalMath';
 import { isBookMove } from './openingBook';
+import { analyzeMoveSacrifice } from './sacrifice';
+
+const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export interface ParsedMove {
   uci: string;
@@ -28,6 +32,8 @@ export interface MoveAnalysisInput {
   opening?: { eco?: string; ecoUrl?: string };
   /** The immediately preceding move, when it belongs to the opponent. */
   previousResult?: AnalysisResult | null;
+  /** FEN immediately before the move, used to detect piece sacrifices. */
+  fenBefore?: string;
 }
 
 /** Shared by full-game review and every user-played variation move. */
@@ -39,6 +45,7 @@ export function createMoveAnalysis({
   historySans,
   opening,
   previousResult,
+  fenBefore,
 }: MoveAnalysisInput): AnalysisResult {
   const { uci, san, color } = move;
   const wpBefore = winProbForColor(before, color);
@@ -54,6 +61,16 @@ export function createMoveAnalysis({
     ply: ply + 1,
   });
   const opponentBlunder = previousResult?.color !== color && previousResult?.classification === 'blunder';
+
+  const sacrifice = fenBefore ? analyzeMoveSacrifice(fenBefore, uci) : null;
+  const forcesMate =
+    after.mate !== null && (color === 'white' ? after.mate > 0 : after.mate < 0);
+  // Ignoring an already-hanging piece counts as a sacrifice only when the
+  // move forces mate, so the opponent never gets to take it.
+  const isPieceSacrifice =
+    Boolean(sacrifice?.isPieceSacrifice) ||
+    Boolean(forcesMate && sacrifice?.ignoredHangingPiece);
+
   const classification = classifyMove({
     winProbLoss,
     centipawnLoss: cpLoss,
@@ -62,6 +79,9 @@ export function createMoveAnalysis({
     wpAfter,
     opponentBlunder,
     isBookMove: isBook,
+    isPieceSacrifice,
+    forcesMate,
+    causesStalemateDraw: sacrifice?.causesStalemateDraw ?? false,
   });
 
   return {
@@ -81,14 +101,40 @@ export function createMoveAnalysis({
   };
 }
 
-/** Classify a complete replay in order so Miss can inspect the opponent's previous move. */
+/** Replay the UCI moves to obtain the FEN before every ply (index 0 = start). */
+function replayFens(parsed: ParsedMove[]): string[] {
+  const chess = new Chess(STANDARD_START_FEN);
+  const fens = [chess.fen()];
+  for (const move of parsed) {
+    try {
+      const played = chess.move({
+        from: move.uci.slice(0, 2),
+        to: move.uci.slice(2, 4),
+        promotion: move.uci.length > 4 ? move.uci[4] : undefined,
+      } as never);
+      if (!played) break;
+    } catch {
+      break;
+    }
+    fens.push(chess.fen());
+  }
+  return fens;
+}
+
+/**
+ * Classify a complete replay in order so Miss can inspect the opponent's
+ * previous move and Brilliant can inspect the position before each move.
+ */
 export function buildAnalysis(
   snapshots: EvalSnapshot[],
   parsed: ParsedMove[],
   opening?: { eco?: string; ecoUrl?: string },
+  /** FENs after each ply (index 0 = start position). Replayed when omitted. */
+  positions?: string[],
 ): AnalysisResult[] {
   const results: AnalysisResult[] = [];
   const historySans = parsed.map((move) => move.san);
+  const fens = positions && positions.length >= parsed.length ? positions : replayFens(parsed);
 
   for (let ply = 0; ply < parsed.length; ply += 1) {
     const previousResult = results[ply - 1] ?? null;
@@ -100,6 +146,7 @@ export function buildAnalysis(
       historySans,
       opening,
       previousResult,
+      fenBefore: fens[ply],
     }));
   }
 

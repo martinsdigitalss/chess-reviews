@@ -111,12 +111,34 @@ export interface ClassifyMoveParams {
   opponentBlunder?: boolean;
   /** True when the move matches the opening book for the game's opening. */
   isBookMove?: boolean;
+  /**
+   * True when the move gives up a real piece (knight, bishop, rook or queen):
+   * the opponent can win material by capturing after the move. Mandatory for
+   * Brilliant — without a piece sacrifice a move can never be Brilliant.
+   */
+  isPieceSacrifice?: boolean;
+  /** True when the engine sees a forced mate for the mover after this move. */
+  forcesMate?: boolean;
+  /**
+   * True when the move leads to a stalemate draw, either immediately or after
+   * the opponent accepts the sacrifice.
+   */
+  causesStalemateDraw?: boolean;
 }
 
 /**
  * Classify a move by how much winning chance and evaluation it cost the mover.
- * A missed punishment is a Miss, unless that same move is itself a severe
- * Blunder; the explicit ordering makes the Miss -> Blunder rule deterministic.
+ *
+ * Brilliant always requires a piece sacrifice, and only qualifies when that
+ * sacrifice is sound:
+ *   - it forces mate (even if it ignores a hanging piece),
+ *   - the evaluation stays clearly winning for the sacrificer,
+ *   - it turns a huge disadvantage into a favourable position, or
+ *   - it secures a stalemate draw from a losing position.
+ *
+ * A winning player who sacrifices a piece for stalemate throws away the win
+ * for a draw and is classified as a Miss. A missed punishment of an opponent
+ * blunder is also a Miss regardless of material or centipawn loss.
  */
 export function classifyMove(params: ClassifyMoveParams): MoveClassification {
   const {
@@ -127,13 +149,36 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     wpAfter,
     opponentBlunder = false,
     isBookMove = false,
+    isPieceSacrifice = false,
+    forcesMate = false,
+    causesStalemateDraw = false,
   } = params;
 
   if (isBookMove) return 'book';
 
-  if (isBestMove && wpBefore <= 50 && wpAfter >= 72 && winProbLoss <= 4) {
+  const stalemateDraw = causesStalemateDraw && wpAfter >= 45 && wpAfter <= 55;
+
+  // Winning side gives up a win for a stalemate draw: throw = Miss.
+  if (stalemateDraw && wpBefore >= 60 && winProbLoss >= 10) {
+    return 'miss';
+  }
+
+  // Losing side sacrifices a piece to force stalemate: saving a draw is Brilliant.
+  if (isPieceSacrifice && stalemateDraw && wpBefore <= 40) {
     return 'brilliant';
   }
+
+  if (isPieceSacrifice) {
+    // Sound sacrifices: keep a clearly winning position for the sacrificer
+    // (~+2.5 pawns or better) without throwing away much win chance, or turn
+    // a large disadvantage into a favourable position.
+    const keepsWinningEdge = wpAfter >= 70 && winProbLoss <= 8;
+    const comeback = wpBefore <= 32 && wpAfter >= 55;
+    if (forcesMate || keepsWinningEdge || comeback) {
+      return 'brilliant';
+    }
+  }
+
   if (isBestMove && wpBefore > 50 && wpBefore <= 65 && wpAfter >= 78 && winProbLoss <= 2) {
     return 'great';
   }

@@ -35,7 +35,7 @@ export const CLASSIFICATIONS: Record<MoveClassification, ClassificationMeta> = {
     name: 'Brilliant',
     symbol: '!!',
     color: '#1baca6',
-    description: 'A top move that turns a losing or equal position into a winning one.',
+    description: 'A sound piece sacrifice that forces mate, keeps a winning edge, or saves a losing position.',
   },
   great: {
     id: 'great',
@@ -99,7 +99,7 @@ export const CLASSIFICATIONS: Record<MoveClassification, ClassificationMeta> = {
     name: 'Miss',
     symbol: '×',
     color: '#e77aae',
-    description: "A missed chance to punish the opponent's blunder.",
+    description: "A missed chance to punish the opponent's blunder, or a win thrown away for a stalemate draw.",
   },
   blunder: {
     id: 'blunder',

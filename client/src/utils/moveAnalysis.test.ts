@@ -101,6 +101,157 @@ describe('move classification', () => {
   });
 });
 
+describe('Brilliant requires a sound piece sacrifice', () => {
+  it('never classifies a move without a piece sacrifice as Brilliant', () => {
+    // Forced mate without a piece sacrifice still falls back to Great.
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: true,
+      wpBefore: 60,
+      wpAfter: 90,
+      forcesMate: true,
+    })).toBe('great');
+
+    // A huge comeback without a piece sacrifice is not Brilliant either.
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: false,
+      wpBefore: 20,
+      wpAfter: 80,
+    })).toBe('excellent');
+
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: true,
+      wpBefore: 40,
+      wpAfter: 80,
+      causesStalemateDraw: true,
+    })).not.toBe('brilliant');
+  });
+
+  it('awards Brilliant for a piece sacrifice with a forced mate, even if not the engine top move', () => {
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: false,
+      wpBefore: 85,
+      wpAfter: 90,
+      isPieceSacrifice: true,
+      forcesMate: true,
+    })).toBe('brilliant');
+  });
+
+  it('awards Brilliant when a piece sacrifice keeps a clearly winning evaluation', () => {
+    expect(classifyMove({
+      winProbLoss: 6,
+      centipawnLoss: 90,
+      isBestMove: true,
+      wpBefore: 80,
+      wpAfter: 74,
+      isPieceSacrifice: true,
+    })).toBe('brilliant');
+
+    // Giving away almost all of a winning position is not a sound sacrifice.
+    expect(classifyMove({
+      winProbLoss: 25,
+      centipawnLoss: 250,
+      isBestMove: false,
+      wpBefore: 90,
+      wpAfter: 65,
+      isPieceSacrifice: true,
+    })).toBe('mistake');
+  });
+
+  it('awards Brilliant when a piece sacrifice turns a huge disadvantage into a better position', () => {
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: false,
+      wpBefore: 22,
+      wpAfter: 62,
+      isPieceSacrifice: true,
+    })).toBe('brilliant');
+  });
+
+  it('awards Brilliant when a losing player sacrifices a piece to force stalemate', () => {
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: false,
+      wpBefore: 15,
+      wpAfter: 50,
+      isPieceSacrifice: true,
+      causesStalemateDraw: true,
+    })).toBe('brilliant');
+
+    // A flagged stalemate resource that does not actually draw is not Brilliant.
+    expect(classifyMove({
+      winProbLoss: 0,
+      isBestMove: false,
+      wpBefore: 20,
+      wpAfter: 20,
+      isPieceSacrifice: true,
+      causesStalemateDraw: true,
+    })).toBe('excellent');
+  });
+
+  it('classifies a winning player sacrificing a piece for stalemate as a Miss', () => {
+    expect(classifyMove({
+      winProbLoss: 35,
+      centipawnLoss: 900,
+      isBestMove: true,
+      wpBefore: 85,
+      wpAfter: 50,
+      isPieceSacrifice: true,
+      causesStalemateDraw: true,
+    })).toBe('miss');
+  });
+
+  it('detects the sacrifice from the real position in full-game analysis', () => {
+    const sacrificeResults = buildAnalysis(
+      [
+        evaluation(-500, { bestMove: 'b3f7', pv: ['b3f7'] }),
+        evaluation(null, { mate: 3, pv: ['f7e8', 'e1d1'] }),
+      ],
+      [{ uci: 'b3f7', san: 'Qxf7+', color: 'white' }],
+      undefined,
+      ['4k3/5p2/8/8/8/1Q6/PPP1P1PP/4K3 w - - 0 1'],
+    );
+    expect(sacrificeResults[0].classification).toBe('brilliant');
+
+    // The same huge eval turnaround from a non-sacrificing move stays non-Brilliant.
+    const quietResults = buildAnalysis(
+      [evaluation(-500), evaluation(600)],
+      [{ uci: 'e2e4', san: 'e4', color: 'white' }],
+      undefined,
+      ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'],
+    );
+    expect(quietResults[0].classification).not.toBe('brilliant');
+  });
+
+  it('counts ignoring a hanging piece as a sacrifice only when the move forces mate', () => {
+    const mate = createMoveAnalysis({
+      ply: 0,
+      move: { uci: 'a4e8', san: 'Qe8#', color: 'white' },
+      before: evaluation(600, { bestMove: 'a4e8' }),
+      after: evaluation(null, { mate: 1, pv: [] }),
+      historySans: ['Qe8#'],
+      fenBefore: '7k/7p/5K2/4P3/Q7/8/1b6/R7 w - - 0 1',
+    });
+    expect(mate.classification).toBe('brilliant');
+
+    // Leaving a rook hanging without a forced mate is not a sacrifice, even
+    // when the evaluation stays completely winning.
+    const quiet = createMoveAnalysis({
+      ply: 0,
+      move: { uci: 'd1d3', san: 'Qd3', color: 'white' },
+      before: evaluation(700, { bestMove: 'd1d3' }),
+      after: evaluation(600),
+      historySans: ['Qd3'],
+      fenBefore: '4k3/6b1/8/8/8/8/5PPP/R2QK3 w - - 0 1',
+    });
+    expect(quiet.isBestMove).toBe(true);
+    expect(quiet.classification).toBe('best');
+  });
+});
+
 describe('centipawn-weighted accuracy', () => {
   it('penalizes real evaluation loss instead of inflating routine moves', () => {
     expect(moveAccuracy(0)).toBe(100);

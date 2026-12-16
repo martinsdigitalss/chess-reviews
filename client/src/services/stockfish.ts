@@ -23,24 +23,73 @@ export type SearchResult = Omit<EvalSnapshot, 'bestMove'> & { bestMove: string |
 
 type LineListener = (line: string) => void;
 
-function sideToMove(fen: string): 'w' | 'b' {
+export function sideToMove(fen: string): 'w' | 'b' {
   return fen.split(' ')[1] === 'b' ? 'b' : 'w';
 }
 
 /** Engine reports scores from the side-to-move's POV; we always store White POV. */
-function toWhitePov(value: number, fen: string): number {
+export function toWhitePov(value: number, fen: string): number {
   return sideToMove(fen) === 'w' ? value : -value;
 }
 
-function terminalEvaluation(chess: Chess): EvalSnapshot | null {
+/**
+ * Exact White-POV evaluation for a finished position (checkmate or draw),
+ * or null when the position is still playable and needs an engine search.
+ */
+export function terminalEvaluation(chess: Chess): EvalSnapshot | null {
   if (chess.isCheckmate()) {
     const whiteMated = chess.turn() === 'w';
     return { cp: null, mate: whiteMated ? -1 : 1, depth: 0, pv: [] };
   }
-  if (chess.isDraw() || chess.isStalemate() || chess.isInsufficientMaterial() || chess.isThreefoldRepetition()) {
+  if (
+    chess.isDraw() ||
+    chess.isStalemate() ||
+    chess.isInsufficientMaterial() ||
+    chess.isThreefoldRepetition()
+  ) {
     return { cp: 0, mate: null, depth: 0, pv: [] };
   }
   return null;
+}
+
+export interface ParsedInfoLine {
+  rank: number;
+  line: EngineLine;
+}
+
+/**
+ * Parse one UCI `info` line into a White-POV engine line.
+ * Returns null for lines without an exact score and principal variation
+ * (including aspiration-window bounds, which are not final evaluations).
+ */
+export function parseInfoLine(rawLine: string, fen: string): ParsedInfoLine | null {
+  const line = rawLine.trim();
+  if (!line.startsWith('info ') || !line.includes(' score ')) return null;
+
+  const cpMatch = line.match(/ score cp (-?\d+)/);
+  const mateMatch = line.match(/ score mate (-?\d+)/);
+  if (!cpMatch && !mateMatch) return null;
+  // Bound scores are interim search signals, not exact evaluations.
+  if (/\b(?:upperbound|lowerbound)\b/.test(line)) return null;
+
+  const pvMatch = line.match(/ pv (.+)$/);
+  if (!pvMatch) return null;
+  const pv = pvMatch[1].trim().split(/\s+/).filter(Boolean);
+  if (pv.length === 0) return null;
+
+  const depthMatch = line.match(/ depth (\d+)/);
+  const multiPvMatch = line.match(/ multipv (\d+)/);
+
+  return {
+    rank: multiPvMatch ? parseInt(multiPvMatch[1], 10) : 1,
+    line: {
+      cp: cpMatch ? toWhitePov(parseInt(cpMatch[1], 10), fen) : null,
+      mate: mateMatch ? toWhitePov(parseInt(mateMatch[1], 10), fen) : null,
+      depth: depthMatch ? parseInt(depthMatch[1], 10) : 0,
+      bestMove: pv[0],
+      pv,
+    },
+  };
 }
 
 function replayGame(uciMoves: string[]): { chess: Chess; positions: Chess[]; parsed: { uci: string; san: string; color: PieceColor }[] } {
@@ -159,9 +208,11 @@ export class StockfishEngine {
           return;
         }
 
-        let last: EvalSnapshot = { cp: 0, mate: null, depth: 0, pv: [] };
+        let last: EngineLine = { cp: 0, mate: null, depth: 0, pv: [] };
         const rankedLines = new Map<number, EngineLine>();
         let finished = false;
+        let stopRequested = false;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
         const finish = (bestMove: string | null) => {
           if (finished) return;
@@ -169,13 +220,14 @@ export class StockfishEngine {
           this.listeners.delete(onLine);
           this.cancelActiveSearch = null;
           clearTimeout(timer);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
           const alternatives = Array.from(rankedLines.entries())
             .filter(([rank]) => rank > 1)
             .sort(([a], [b]) => a - b)
             .map(([, snapshot]) => snapshot);
           resolve({
             ...last,
-            bestMove: bestMove ?? last.pv[0] ?? null,
+            bestMove: bestMove ?? last.bestMove ?? last.pv[0] ?? null,
             pv: last.pv,
             alternatives: alternatives.length > 0 ? alternatives : undefined,
           });
@@ -183,22 +235,17 @@ export class StockfishEngine {
 
         const onLine: LineListener = (line) => {
           if (line.startsWith('info ')) {
-            if (!line.includes('score ')) return;
-            const depthMatch = line.match(/ depth (\d+)/);
-            const multiPvMatch = line.match(/ multipv (\d+)/);
-            const cpMatch = line.match(/score cp (-?\d+)/);
-            const mateMatch = line.match(/score mate (-?\d+)/);
-            const pvMatch = line.match(/ pv (.+)$/);
-            if (!cpMatch && !mateMatch) return;
+            // After a timeout we are waiting for the engine to stop; do not
+            // let trailing lines from this search leak into the next one.
+            if (stopRequested) return;
+            const parsedInfo = parseInfoLine(line, fen);
+            if (!parsedInfo) return;
 
-            const rank = multiPvMatch ? parseInt(multiPvMatch[1], 10) : 1;
+            const { rank } = parsedInfo;
             const previous = rankedLines.get(rank) ?? last;
             const snapshot: EngineLine = {
-              cp: cpMatch ? toWhitePov(parseInt(cpMatch[1], 10), fen) : null,
-              mate: mateMatch ? toWhitePov(parseInt(mateMatch[1], 10), fen) : null,
-              depth: depthMatch ? parseInt(depthMatch[1], 10) : previous.depth,
-              pv: pvMatch ? pvMatch[1].trim().split(/\s+/) : previous.pv,
-              bestMove: pvMatch ? pvMatch[1].trim().split(/\s+/)[0] : previous.bestMove,
+              ...parsedInfo.line,
+              depth: parsedInfo.line.depth || previous.depth,
             };
             rankedLines.set(rank, snapshot);
             if (rank === 1) last = snapshot;
@@ -209,12 +256,16 @@ export class StockfishEngine {
         };
 
         const timer = setTimeout(() => {
+          // Ask the engine to stop and wait for its `bestmove` before ending
+          // the search. Resolving immediately would let the queued next search
+          // start while stale info/bestmove lines are still in flight.
+          stopRequested = true;
           try {
             worker.postMessage('stop');
           } catch {
             /* worker gone */
           }
-          finish(null);
+          fallbackTimer = setTimeout(() => finish(null), 3000);
         }, options.timeoutMs ?? 30000);
 
         this.cancelActiveSearch = () => finish(null);
@@ -285,7 +336,12 @@ export class StockfishEngine {
       options.onProgress?.(i + 1, positions.length);
     }
 
-    const results = buildAnalysis(snapshots, parsed, options.opening);
+    const results = buildAnalysis(
+      snapshots,
+      parsed,
+      options.opening,
+      positions.map((position) => position.fen()),
+    );
 
     return {
       results,
