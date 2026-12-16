@@ -7,7 +7,7 @@ import { BotVsBot } from './components/BotVsBot';
 import { AnalysisEmptyState, AnalysisPage } from './components/AnalysisPage';
 import { SettingsModal } from './components/SettingsModal';
 import { BishopIcon, BotsModeIcon, GearIcon, PlayModeIcon, ReviewModeIcon } from './components/Icons';
-import { ANALYSIS_SESSION_KEY, type AnalysisSession } from './types/chess';
+import { ANALYSIS_DEPTHS, ANALYSIS_SESSION_KEY, type AnalysisDepth, type AnalysisSession } from './types/chess';
 
 type Mode = 'review' | 'play' | 'bots';
 
@@ -45,12 +45,16 @@ function loadStoredSession(): AnalysisSession | null {
     const parsed = JSON.parse(raw) as Partial<AnalysisSession>;
     if (!parsed || typeof parsed.pgn !== 'string' || typeof parsed.gameUrl !== 'string') return null;
     if (!parsed.white?.username || !parsed.black?.username) return null;
+    const storedDepth = parsed.analysisDepth;
+    const analysisDepth: AnalysisDepth | undefined =
+      storedDepth && storedDepth in ANALYSIS_DEPTHS ? storedDepth : undefined;
     return {
       gameUrl: parsed.gameUrl,
       pgn: parsed.pgn,
       white: { username: parsed.white.username, rating: parsed.white.rating ?? 0 },
       black: { username: parsed.black.username, rating: parsed.black.rating ?? 0 },
       playerColor: parsed.playerColor === 'black' ? 'black' : 'white',
+      analysisDepth,
       timeClass: parsed.timeClass,
       timeControl: parsed.timeControl,
       endTime: parsed.endTime,

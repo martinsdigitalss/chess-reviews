@@ -29,6 +29,7 @@ import {
 import {
   convertBestToGreat,
   createMoveAnalysis,
+  getBestMoveCorrection,
   selectBestMoveShowcase,
 } from '../utils/moveAnalysis';
 import { getOpeningBook, getOpeningInfo } from '../utils/openingBook';
@@ -88,7 +89,8 @@ export interface AnalysisPageProps {
 /** Full-game Stockfish review with interactive variations and step-through engine lines. */
 export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: AnalysisPageProps) {
   const boardWidth = useBoardWidth(600, 220);
-  const depthSetting = ANALYSIS_DEPTHS[settings.analysisDepth];
+  // The depth picked on the review page wins; the global setting is the fallback.
+  const depthSetting = ANALYSIS_DEPTHS[session.analysisDepth ?? settings.analysisDepth];
 
   const parsed = useMemo(() => parsePGN(session.pgn), [session.pgn]);
   const timeline = useMemo<GameTimeline>(
@@ -247,7 +249,8 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
     // saved position so evaluation continues where it left off.
     const stored = loadStoredAnalysis(session.gameUrl);
     if (stored && stored.pgn === session.pgn) {
-      if (stored.analysis) {
+      // A cached result only applies when it was produced at the chosen depth.
+      if (stored.analysis && stored.depth === depthSetting.depth) {
         setAnalysis(stored.analysis);
         setAnalyzing(false);
         setProgress(null);
@@ -440,20 +443,16 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
 
   const positionBestMove = previewIndex === null
     ? safePly > 0
-      ? currentResult?.evalBefore.bestMove
+      ? currentResult?.evalBefore.bestMove ?? currentResult?.evalBefore.pv[0]
       : analysis?.snapshots[0]?.bestMove
     : null;
 
-  /** Arrow showing what should have been played instead of an incorrect move. */
+  /** Arrow showing what should have been played instead of a non-best move. */
   const correctionArrow = useMemo<Array<[string, string, string?]>>(() => {
     if (previewIndex !== null) return [];
-    if (!currentResult || safePly === 0) return [];
-    const incorrect = ['inaccuracy', 'miss', 'mistake', 'blunder'];
-    if (!incorrect.includes(currentResult.classification)) return [];
-    const best = currentResult.evalBefore.bestMove;
-    if (!best || best.length < 4) return [];
-    return [[best.slice(0, 2) as string, best.slice(2, 4) as string, '#e74c3c']];
-  }, [currentResult, safePly, previewIndex]);
+    const correction = getBestMoveCorrection(currentResult);
+    return correction ? [correction] : [];
+  }, [currentResult, previewIndex]);
   const positionFenBeforeMove = activeTimeline.positions[safePly > 0 ? safePly - 1 : 0];
   const bestMoveSan = useMemo(
     () => uciToSan(positionFenBeforeMove, positionBestMove),
@@ -472,6 +471,17 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
       return false;
     }
   }, [analysis, analyzing, branchAnalyzing, previewIndex, currentPositionFen]);
+
+  /**
+   * Destination square of the branch move that is currently being reviewed.
+   * The spinner marker only follows the board when the pending move is shown.
+   */
+  const pendingBranchSquare = useMemo(() => {
+    if (!branchAnalyzing || !variation || !currentMove) return null;
+    const pendingPly = variation.startPly + variation.moves.length;
+    if (safePly !== pendingPly) return null;
+    return currentMove.to;
+  }, [branchAnalyzing, variation, safePly, currentMove]);
 
   const applyExplorationMove = useCallback((from: string, to: string): boolean => {
     if (!canExplore || !analysis) return false;
@@ -543,6 +553,8 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
     setPlyIndex(safePly + 1);
     setBranchAnalyzing(true);
 
+    // The engine starts reviewing the branch move immediately; the board input
+    // stays locked until the result is stored (see `canExplore`).
     void (async () => {
       try {
         const engine = engineRef.current;
@@ -811,7 +823,7 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
               evaluation={displayEval}
               height={boardWidth.width}
               orientation={session.playerColor}
-              thinking={(analyzing && !analysis) || branchAnalyzing}
+              thinking={(analyzing && !analysis) || (branchAnalyzing && !displayEval)}
             />
             <ChessBoard
               fen={boardFen}
@@ -820,6 +832,7 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
               settings={settings}
               lastMove={currentLastMove}
               draggable={canExplore}
+              locked={branchAnalyzing}
               onPieceDrop={applyExplorationMove}
               onSquareClick={handleSquareClick}
               squareStyles={explorationStyles}
@@ -830,6 +843,8 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
                 orientation={session.playerColor}
                 classification={previewIndex === null ? currentResult?.classification ?? null : null}
                 toSquare={previewIndex === null ? currentMove?.to ?? null : null}
+                analyzing={branchAnalyzing}
+                analyzingToSquare={pendingBranchSquare}
               />
             </ChessBoard>
           </div>
@@ -892,18 +907,6 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
               </div>
             )}
 
-            {branchAnalyzing && (
-              <div
-                className="analysis-running-head variation-review-status"
-                role="status"
-                aria-live="polite"
-                data-testid="branch-status-analyzing"
-              >
-                <span className="analysis-spinner" aria-hidden="true" />
-                <span>Analyzing…</span>
-                <span className="muted small variation-review-note">reviewing your branch move with Stockfish 19</span>
-              </div>
-            )}
             {branchError && <p className="msg msg-error">{branchError}</p>}
             {previewIndex !== null && previewMove && (
               <div className="line-preview-notice">
@@ -946,7 +949,6 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
                 activePly={safePly}
                 greatPlies={greatPlies}
                 showcasePlies={showcasePlies}
-                branchAnalyzing={branchAnalyzing}
                 onSeekMain={handleSeekMain}
                 onSeekBranch={handleSeek}
                 onReturnToMain={returnToMainLine}

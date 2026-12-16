@@ -107,7 +107,7 @@ export interface AnalysisResult {
   winProbLoss: number;
   /** Centipawns lost from the mover's point of view; mate scores are bounded. */
   centipawnLoss: number;
-  /** Centipawn-loss-based accuracy of this move, 0-100. */
+  /** Win-probability-based accuracy of this move, 0-100. */
   accuracy: number;
   isBestMove: boolean;
   /** True when the move follows a known line from the opening book. */
@@ -118,6 +118,7 @@ export interface GameAnalysis {
   results: AnalysisResult[];
   /** Engine evaluation of the position after each ply; index 0 = start position. */
   snapshots: EvalSnapshot[];
+  /** Per-player game accuracy on the compressed 50-95 scale. */
   whiteAccuracy: number;
   blackAccuracy: number;
   depth: number;
@@ -160,6 +161,8 @@ export interface AnalysisSession {
   black: AnalysisPlayerInfo;
   /** Board orientation: the reviewed player's color. */
   playerColor: PieceColor;
+  /** Engine depth chosen before the analysis started. */
+  analysisDepth?: AnalysisDepth;
   timeClass?: string;
   timeControl?: string;
   endTime?: number;

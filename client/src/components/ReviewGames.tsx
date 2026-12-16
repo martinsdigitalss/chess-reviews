@@ -2,6 +2,7 @@
 import { Chess } from 'chess.js';
 import {
   ANALYSIS_DEPTHS,
+  type AnalysisDepth,
   type AnalysisSession,
   type AppSettings,
   type ChessComPlayer,
@@ -16,6 +17,7 @@ import { formatEvaluation, whiteWinProbability } from '../utils/evalMath';
 import { useBoardWidth } from '../hooks/useBoardWidth';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
+import { AnalysisDepthPicker } from './AnalysisDepthPicker';
 import { PlaybackControls } from './PlaybackControls';
 import { OpeningBadge } from './OpeningBadge';
 import { BoardIcon } from './Icons';
@@ -56,8 +58,15 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
   const [engineReady, setEngineReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1000);
+  // Engine depth for the next analysis; chosen right before "Analyze Game".
+  const [analysisDepth, setAnalysisDepth] = useState<AnalysisDepth>(settings.analysisDepth);
 
   const moveListRef = useRef<HTMLDivElement | null>(null);
+
+  // Follow the global default until the user picks a depth for this analysis.
+  useEffect(() => {
+    setAnalysisDepth(settings.analysisDepth);
+  }, [settings.analysisDepth]);
 
   // Initialize review engine once
   useEffect(() => {
@@ -284,15 +293,16 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
       white: { username: selectedGame.white.username, rating: selectedGame.white.rating },
       black: { username: selectedGame.black.username, rating: selectedGame.black.rating },
       playerColor,
+      analysisDepth,
       timeClass: selectedGame.time_class,
       timeControl: selectedGame.time_control,
       endTime: selectedGame.end_time,
       eco: openingSource?.eco,
       ecoUrl: openingSource?.url,
     });
-  }, [selectedGame, parsed, totalPlies, onAnalyzeGame, playerColor, openingSource]);
+  }, [selectedGame, parsed, totalPlies, onAnalyzeGame, playerColor, openingSource, analysisDepth]);
 
-  const depthSetting = ANALYSIS_DEPTHS[settings.analysisDepth];
+  const depthSetting = ANALYSIS_DEPTHS[analysisDepth];
   const liveBestSan = useMemo(
     () => (liveEval?.bestMove ? uciToSan(currentFen, liveEval.bestMove) : null),
     [currentFen, liveEval],
@@ -451,14 +461,17 @@ export function ReviewGames({ settings, active = true, onAnalyzeGame }: ReviewGa
 
             <div className="analyze-panel review-analyze-panel">
               <div className="analyze-row">
-                <button
-                  type="button"
-                  className="btn btn-green btn-analyze-game"
-                  onClick={handleAnalyzeGame}
-                  disabled={totalPlies === 0}
-                >
-                  Analyze Game
-                </button>
+                <div className="analyze-controls">
+                  <AnalysisDepthPicker value={analysisDepth} onChange={setAnalysisDepth} />
+                  <button
+                    type="button"
+                    className="btn btn-green btn-analyze-game"
+                    onClick={handleAnalyzeGame}
+                    disabled={totalPlies === 0}
+                  >
+                    Analyze Game
+                  </button>
+                </div>
                 <div className="analyze-engine">
                   <span className="engine-pill"><span className="status-dot" /> Stockfish 19</span>
                   <span className="muted small">
