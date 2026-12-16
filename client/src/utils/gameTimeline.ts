@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import type { PieceColor } from '../types/chess';
+import type { AnalysisResult, PieceColor } from '../types/chess';
 
 export interface TimelineMove {
   san: string;
@@ -14,6 +14,21 @@ export interface GameTimeline {
   /** FEN after each ply; index 0 is the starting position. */
   positions: string[];
   moves: TimelineMove[];
+}
+
+/**
+ * A user-created branch that replaces the main line from `startPly` onward.
+ * `startPly` is the number of main-line plies that stay untouched before the
+ * branch begins (0 = branch from the starting position).
+ */
+export interface ActiveVariation {
+  id: number;
+  /** Main-game ply where this variation begins. */
+  startPly: number;
+  moves: TimelineMove[];
+  /** Position after every variation move (no duplicate base position). */
+  positions: string[];
+  results: (AnalysisResult | null)[];
 }
 
 /** Replay a parsed game into FEN snapshots and verbose moves. */

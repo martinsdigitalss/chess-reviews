@@ -16,6 +16,7 @@ import {
   buildEngineLine,
   buildTimeline,
   uciToSan,
+  type ActiveVariation,
   type GameTimeline,
   type TimelineMove,
 } from '../utils/gameTimeline';
@@ -44,6 +45,7 @@ import { PlaybackControls } from './PlaybackControls';
 import { BoardAnnotations, ClassificationBadge, ClassificationIcon } from './MoveAnnotations';
 import { OpeningBadge } from './OpeningBadge';
 import { EngineLines } from './EngineLines';
+import { AnalysisMoveList } from './AnalysisMoveList';
 import { ArrowLeftIcon, BoardIcon } from './Icons';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -56,16 +58,6 @@ const ENGINE_LINE_CLASSIFICATIONS = new Set<MoveClassification>([
   'mistake',
   'inaccuracy',
 ]);
-
-interface ActiveVariation {
-  id: number;
-  /** Main-game ply where this variation begins. */
-  startPly: number;
-  moves: TimelineMove[];
-  /** Position after every variation move (no duplicate base position). */
-  positions: string[];
-  results: (AnalysisResult | null)[];
-}
 
 function emptyCounts(): Record<MoveClassification, number> {
   return Object.fromEntries(CLASSIFICATION_ORDER.map((c) => [c, 0])) as Record<MoveClassification, number>;
@@ -345,23 +337,24 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
       ? [currentMove.from, currentMove.to]
       : null;
 
-  const moveRows = useMemo(() => {
-    const rows: { number: number; whiteIndex: number; blackIndex: number | null }[] = [];
-    for (let i = 0; i < activeTimeline.moves.length; i += 2) {
-      rows.push({
-        number: i / 2 + 1,
-        whiteIndex: i,
-        blackIndex: i + 1 < activeTimeline.moves.length ? i + 1 : null,
-      });
-    }
-    return rows;
-  }, [activeTimeline.moves.length]);
-
   const handleSeek = useCallback((ply: number) => {
     setIsPlaying(false);
     clearTransientBoardState();
     setPlyIndex(Math.max(0, Math.min(ply, totalPlies)));
   }, [totalPlies, clearTransientBoardState]);
+
+  /** Clicking any main-line move leaves the branch and returns to the main game. */
+  const handleSeekMain = useCallback((mainPly: number) => {
+    setIsPlaying(false);
+    clearTransientBoardState();
+    if (variation) {
+      branchIdRef.current += 1;
+      setVariation(null);
+      setBranchAnalyzing(false);
+      setBranchError(null);
+    }
+    setPlyIndex(Math.max(0, Math.min(mainPly, mainTotalPlies)));
+  }, [variation, mainTotalPlies, clearTransientBoardState]);
 
   const returnToMainLine = useCallback(() => {
     branchIdRef.current += 1;
@@ -571,6 +564,7 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
           historySans,
           opening: { eco: session.eco, ecoUrl: session.ecoUrl },
           previousResult,
+          fenBefore: currentPositionFen,
         });
         setVariation((current) => {
           if (!current || current.id !== branchId) return current;
@@ -638,40 +632,6 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
     }
     return styles;
   }, [selectedSquare, legalTargets, currentPositionFen]);
-
-  const renderMoveCell = (index: number | null) => {
-    if (index === null) return <span className="review-move-empty" aria-hidden="true" />;
-    const move = activeTimeline.moves[index];
-    const ply = index + 1;
-    const result = activeResults[index];
-    const active = safePly === ply;
-    const moveNumber = Math.ceil(ply / 2);
-    const movePrefix = ply % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
-    const meta = result ? classificationMeta(result.classification) : null;
-    const isGreatDerived = result ? greatPlies.has(result.ply) : false;
-    const isShowcase = result ? showcasePlies.has(result.ply) : false;
-    const isBranchMove = variation ? index >= variation.startPly : false;
-    return (
-      <button
-        type="button"
-        data-active={active}
-        data-ply={ply}
-        data-classification={result?.classification}
-        data-showcase={isShowcase || undefined}
-        data-branch={isBranchMove || undefined}
-        className={`review-move analysis-move ${active ? 'active' : ''} ${result ? classificationClass(result.classification) : ''} ${isShowcase ? 'is-showcase' : ''} ${isGreatDerived ? 'is-great-derived' : ''} ${isBranchMove ? 'is-branch' : ''}`}
-        onClick={() => handleSeek(ply)}
-        title={result && meta
-          ? `${move.san} — ${meta.name} (${formatEvaluation(result.evalAfter)}, ${formatAccuracy(result.accuracy)} accuracy)${isShowcase ? ' — Great Move Moment' : ''}`
-          : move.san}
-        aria-label={`${movePrefix} ${move.san}${meta ? `, ${meta.name}` : ''}${isShowcase ? ', Great Move Moment' : ''}`}
-        aria-current={active ? 'true' : undefined}
-      >
-        <span className="review-move-san">{move.san}</span>
-        {result ? <ClassificationIcon classification={result.classification} size={20} /> : null}
-      </button>
-    );
-  };
 
   return (
     <div className="analysis-page">
@@ -789,7 +749,7 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
               {showcase.length > 0 ? (
                 <div className="showcase-list">
                   {showcase.map(({ move, onlyMoveGap }) => (
-                    <button type="button" key={move.ply} onClick={() => handleSeek(move.ply + 1)}>
+                    <button type="button" key={move.ply} onClick={() => handleSeekMain(move.ply + 1)}>
                       <ClassificationIcon classification="best" size={22} />
                       <span className="showcase-move-copy">
                         <strong>{move.moveNumber}{move.color === 'black' ? '...' : '.'} {move.san}</strong>
@@ -922,16 +882,26 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
                   <span className="muted small"> · play or drag a legal move to branch</span>
                 </span>
                 <div className="analysis-status-actions">
-                  {variation && <button type="button" className="btn btn-ghost btn-sm" onClick={returnToMainLine}>Return to game</button>}
+                  {variation && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={returnToMainLine}>
+                      Return to main game
+                    </button>
+                  )}
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void runAnalysis()}>Re-analyze</button>
                 </div>
               </div>
             )}
 
             {branchAnalyzing && (
-              <div className="analysis-running-head variation-review-status">
-                <span className="status-dot" />
-                <span>Reviewing your variation move with Stockfish...</span>
+              <div
+                className="analysis-running-head variation-review-status"
+                role="status"
+                aria-live="polite"
+                data-testid="branch-status-analyzing"
+              >
+                <span className="analysis-spinner" aria-hidden="true" />
+                <span>Analyzing…</span>
+                <span className="muted small variation-review-note">reviewing your branch move with Stockfish 19</span>
               </div>
             )}
             {branchError && <p className="msg msg-error">{branchError}</p>}
@@ -964,25 +934,23 @@ export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: An
         <aside className="review-right analysis-right">
           <div className="side-card moves-card">
             <div className="move-list-header">
-              <h3>{variation ? 'Variation Move List' : 'Move List'}</h3>
-              {totalPlies > 0 && <span className="moves-count">{Math.ceil(totalPlies / 2)} moves</span>}
+              <h3>Move List</h3>
+              {mainTotalPlies > 0 && <span className="moves-count">{Math.ceil(mainTotalPlies / 2)} moves</span>}
             </div>
             <OpeningBadge eco={session.eco} ecoUrl={session.ecoUrl} movesPlayed={safePly} />
-            {variation && (
-              <div className="variation-banner">
-                <span>Branch from ply {variation.startPly}</span>
-                <button type="button" onClick={returnToMainLine}>Main game</button>
-              </div>
-            )}
             <div className="review-move-list analysis-move-list" ref={moveListRef} aria-label="Moves">
-              {totalPlies === 0 && <p className="muted">This game has no moves.</p>}
-              {moveRows.map((row) => (
-                <div className="move-row" key={row.number}>
-                  <span className="move-num">{row.number}.</span>
-                  {renderMoveCell(row.whiteIndex)}
-                  {renderMoveCell(row.blackIndex)}
-                </div>
-              ))}
+              <AnalysisMoveList
+                timeline={timeline}
+                results={analysis?.results ?? []}
+                variation={variation}
+                activePly={safePly}
+                greatPlies={greatPlies}
+                showcasePlies={showcasePlies}
+                branchAnalyzing={branchAnalyzing}
+                onSeekMain={handleSeekMain}
+                onSeekBranch={handleSeek}
+                onReturnToMain={returnToMainLine}
+              />
             </div>
           </div>
 
