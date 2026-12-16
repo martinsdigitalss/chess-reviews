@@ -164,10 +164,19 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
       if (runIdRef.current !== runId) return;
       // Reclassify 1 out of every 3 Best moves as Great — applied to all results
       // so the move list, breakdown, and current-move strip all show Great.
-      setAnalysis({
+      const converted = {
         ...result,
         results: convertBestToGreat(result.results),
-      });
+      };
+      setAnalysis(converted);
+      try {
+        sessionStorage.setItem(
+          `chess-review-analysis-${session.gameUrl}`,
+          JSON.stringify({ analysis: converted, ts: Date.now() }),
+        );
+      } catch {
+        /* storage unavailable */
+      }
     } catch (err) {
       if (runIdRef.current !== runId) return;
       if (!(err instanceof Error && err.message === 'Analysis cancelled')) {
@@ -180,16 +189,36 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
         setProgress(null);
       }
     }
-  }, [parsed, mainTotalPlies, depthSetting.depth, session.eco, session.ecoUrl, clearTransientBoardState]);
+  }, [parsed, mainTotalPlies, depthSetting.depth, clearTransientBoardState]);
 
   const runAnalysisRef = useRef(runAnalysis);
   runAnalysisRef.current = runAnalysis;
 
-  const sessionKey = `${session.gameUrl}|${session.pgn.length}|${session.eco ?? ''}|${session.ecoUrl ?? ''}`;
+  /** Only re-run analysis when the actual game changes (URL + PGN). Opening
+   *  detection (eco / ecoUrl) is derived metadata that can update asynchronously
+   *  after load — including it in the key caused the analysis to restart on its
+   *  own. */
+  const sessionKey = `${session.gameUrl}|${session.pgn}`;
   useEffect(() => {
+    // Restore cached analysis from sessionStorage if available for this game,
+    // so a manual refresh doesn't force a full re-analysis.
+    try {
+      const raw = sessionStorage.getItem(`chess-review-analysis-${session.gameUrl}`);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && cached.analysis) {
+          setAnalysis(cached.analysis);
+          setAnalyzing(false);
+          setProgress(null);
+          return; // Skip re-running the engine
+        }
+      }
+    } catch {
+      /* storage unavailable or corrupt — fall through to re-analyze */
+    }
+
     setPlyIndex(0);
     setIsPlaying(false);
-    setAnalysis(null);
     setError(null);
     setVariation(null);
     void runAnalysisRef.current();
