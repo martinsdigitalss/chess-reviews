@@ -92,7 +92,12 @@ export function ChessBoard({
         animationDuration={animationDuration}
         showBoardNotation={false}
       />
-      <BoardCoordinates boardWidth={boardWidth} orientation={orientation} />
+      <BoardCoordinates
+        boardWidth={boardWidth}
+        orientation={orientation}
+        lightColor={theme.light}
+        darkColor={theme.dark}
+      />
       {children ? <div className="board-overlay">{children}</div> : null}
     </div>
   );
