@@ -39,7 +39,8 @@ function routeMode(path: string): Mode {
 
 function loadStoredSession(): AnalysisSession | null {
   try {
-    const raw = sessionStorage.getItem(ANALYSIS_SESSION_KEY);
+    // Persist the active analysis session across refreshes and browser restarts.
+    const raw = localStorage.getItem(ANALYSIS_SESSION_KEY) ?? sessionStorage.getItem(ANALYSIS_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AnalysisSession>;
     if (!parsed || typeof parsed.pgn !== 'string' || typeof parsed.gameUrl !== 'string') return null;
@@ -90,7 +91,8 @@ export default function App() {
   const openAnalysis = useCallback(
     (session: AnalysisSession) => {
       try {
-        sessionStorage.setItem(ANALYSIS_SESSION_KEY, JSON.stringify(session));
+        localStorage.setItem(ANALYSIS_SESSION_KEY, JSON.stringify(session));
+        sessionStorage.removeItem(ANALYSIS_SESSION_KEY);
       } catch {
         /* storage unavailable — state still carries the session */
       }
@@ -101,6 +103,18 @@ export default function App() {
   );
 
   const goHome = useCallback(() => navigate('/'), [navigate]);
+
+  /** Leave the saved analysis and return to game selection for a new game. */
+  const analyzeAnotherGame = useCallback(() => {
+    try {
+      localStorage.removeItem(ANALYSIS_SESSION_KEY);
+      sessionStorage.removeItem(ANALYSIS_SESSION_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    setAnalysisSession(null);
+    navigate('/');
+  }, [navigate]);
 
   return (
     <div className="app">
@@ -178,6 +192,7 @@ export default function App() {
               session={analysisSession}
               settings={settings}
               onBack={goHome}
+              onAnalyzeAnother={analyzeAnotherGame}
             />
           ) : (
             <AnalysisEmptyState onBack={goHome} />

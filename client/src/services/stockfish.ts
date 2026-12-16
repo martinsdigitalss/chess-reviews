@@ -250,7 +250,11 @@ export class StockfishEngine {
     options: {
       depth: number;
       opening?: OpeningSource;
+      /** Already-computed snapshots (e.g. restored after a refresh) to reuse. */
+      initialSnapshots?: EvalSnapshot[];
       onProgress?: (done: number, total: number) => void;
+      /** Called after every evaluated position so callers can persist progress. */
+      onPartial?: (snapshots: EvalSnapshot[], done: number, total: number) => void;
       /** Return true to abort the analysis between positions (e.g. on unmount). */
       shouldCancel?: () => boolean;
     },
@@ -259,17 +263,24 @@ export class StockfishEngine {
 
     const { positions, parsed } = replayGame(uciMoves);
     const snapshots: EvalSnapshot[] = [];
+    const reusable = Math.min(options.initialSnapshots?.length ?? 0, positions.length);
 
     for (let i = 0; i < positions.length; i += 1) {
       if (options.shouldCancel?.() || this.disposed) throw new Error('Analysis cancelled');
-      const terminal = terminalEvaluation(positions[i]);
-      if (terminal) {
-        snapshots.push(terminal);
+      if (i < reusable) {
+        // Reuse the saved evaluation instead of searching the same position again.
+        snapshots.push(options.initialSnapshots![i]);
       } else {
-        const result = await this.search(positions[i].fen(), { depth: options.depth, multiPv: 2 });
-        if (options.shouldCancel?.() || this.disposed) throw new Error('Analysis cancelled');
-        const { bestMove, ...snapshot } = result;
-        snapshots.push({ ...snapshot, bestMove: bestMove ?? undefined });
+        const terminal = terminalEvaluation(positions[i]);
+        if (terminal) {
+          snapshots.push(terminal);
+        } else {
+          const result = await this.search(positions[i].fen(), { depth: options.depth, multiPv: 2 });
+          if (options.shouldCancel?.() || this.disposed) throw new Error('Analysis cancelled');
+          const { bestMove, ...snapshot } = result;
+          snapshots.push({ ...snapshot, bestMove: bestMove ?? undefined });
+        }
+        options.onPartial?.(snapshots.slice(), i + 1, positions.length);
       }
       options.onProgress?.(i + 1, positions.length);
     }

@@ -31,6 +31,7 @@ import {
   selectBestMoveShowcase,
 } from '../utils/moveAnalysis';
 import { getOpeningBook, getOpeningInfo } from '../utils/openingBook';
+import { loadStoredAnalysis, saveStoredAnalysis } from '../utils/analysisStorage';
 import {
   CLASSIFICATION_ORDER,
   classificationClass,
@@ -88,10 +89,12 @@ export interface AnalysisPageProps {
   session: AnalysisSession;
   settings: AppSettings;
   onBack: () => void;
+  /** Clear the active session and return to game selection. */
+  onAnalyzeAnother?: () => void;
 }
 
 /** Full-game Stockfish review with interactive variations and step-through engine lines. */
-export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
+export function AnalysisPage({ session, settings, onBack, onAnalyzeAnother }: AnalysisPageProps) {
   const boardWidth = useBoardWidth(600, 220);
   const depthSetting = ANALYSIS_DEPTHS[settings.analysisDepth];
 
@@ -127,7 +130,7 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
     setLegalTargets([]);
   }, []);
 
-  const runAnalysis = useCallback(async () => {
+  const runAnalysis = useCallback(async (resumeSnapshots?: EvalSnapshot[]) => {
     branchIdRef.current += 1;
     setVariation(null);
     setBranchAnalyzing(false);
@@ -145,10 +148,23 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
     const engine = new StockfishEngine();
     engineRef.current = engine;
 
+    const total = mainTotalPlies + 1;
+    const savedSnapshots = resumeSnapshots?.slice(0, total) ?? [];
     setAnalyzing(true);
     setError(null);
     setAnalysis(null);
-    setProgress({ done: 0, total: mainTotalPlies + 1 });
+    setProgress({ done: savedSnapshots.length, total });
+
+    // Starting fresh clears any previous cache; resuming keeps the saved
+    // partial snapshots on disk until new ones replace them.
+    if (savedSnapshots.length === 0) {
+      saveStoredAnalysis(session.gameUrl, {
+        pgn: session.pgn,
+        depth: depthSetting.depth,
+        total,
+        snapshots: [],
+      });
+    }
 
     try {
       const history = parsed.chess.history({ verbose: true });
@@ -156,8 +172,20 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
       const result = await engine.analyzeGame(uciMoves, {
         depth: depthSetting.depth,
         opening: { eco: session.eco, ecoUrl: session.ecoUrl },
-        onProgress: (done, total) => {
-          if (runIdRef.current === runId) setProgress({ done, total });
+        initialSnapshots: savedSnapshots.length > 0 ? savedSnapshots : undefined,
+        onProgress: (done, totalPositions) => {
+          if (runIdRef.current === runId) setProgress({ done, total: totalPositions });
+        },
+        // Persist after every evaluated position so a refresh mid-analysis
+        // resumes from the last completed position instead of starting over.
+        onPartial: (snapshots) => {
+          if (runIdRef.current !== runId) return;
+          saveStoredAnalysis(session.gameUrl, {
+            pgn: session.pgn,
+            depth: depthSetting.depth,
+            total,
+            snapshots,
+          });
         },
         shouldCancel: () => runIdRef.current !== runId,
       });
@@ -169,14 +197,13 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
         results: convertBestToGreat(result.results),
       };
       setAnalysis(converted);
-      try {
-        sessionStorage.setItem(
-          `chess-review-analysis-${session.gameUrl}`,
-          JSON.stringify({ analysis: converted, ts: Date.now() }),
-        );
-      } catch {
-        /* storage unavailable */
-      }
+      saveStoredAnalysis(session.gameUrl, {
+        pgn: session.pgn,
+        depth: depthSetting.depth,
+        total,
+        snapshots: result.snapshots,
+        analysis: converted,
+      });
     } catch (err) {
       if (runIdRef.current !== runId) return;
       if (!(err instanceof Error && err.message === 'Analysis cancelled')) {
@@ -189,7 +216,16 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
         setProgress(null);
       }
     }
-  }, [parsed, mainTotalPlies, depthSetting.depth, clearTransientBoardState]);
+  }, [
+    parsed,
+    mainTotalPlies,
+    depthSetting.depth,
+    clearTransientBoardState,
+    session.gameUrl,
+    session.pgn,
+    session.eco,
+    session.ecoUrl,
+  ]);
 
   const runAnalysisRef = useRef(runAnalysis);
   runAnalysisRef.current = runAnalysis;
@@ -199,36 +235,60 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
    *  after load — including it in the key caused the analysis to restart on its
    *  own. */
   const sessionKey = `${session.gameUrl}|${session.pgn}`;
-  useEffect(() => {
-    // Restore cached analysis from sessionStorage if available for this game,
-    // so a manual refresh doesn't force a full re-analysis.
-    try {
-      const raw = sessionStorage.getItem(`chess-review-analysis-${session.gameUrl}`);
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (cached && cached.analysis) {
-          setAnalysis(cached.analysis);
-          setAnalyzing(false);
-          setProgress(null);
-          return; // Skip re-running the engine
-        }
-      }
-    } catch {
-      /* storage unavailable or corrupt — fall through to re-analyze */
-    }
 
-    setPlyIndex(0);
-    setIsPlaying(false);
-    setError(null);
-    setVariation(null);
-    void runAnalysisRef.current();
-    return () => {
+  useEffect(() => {
+    const cleanup = () => {
       runIdRef.current += 1;
       branchIdRef.current += 1;
       engineRef.current?.dispose();
       engineRef.current = null;
     };
+
+    setPlyIndex(0);
+    setIsPlaying(false);
+    setError(null);
+    setVariation(null);
+    clearTransientBoardState();
+
+    // localStorage survives page refreshes and browser restarts. A completed
+    // analysis is shown immediately; an interrupted one resumes from the last
+    // saved position so evaluation continues where it left off.
+    const stored = loadStoredAnalysis(session.gameUrl);
+    if (stored && stored.pgn === session.pgn) {
+      if (stored.analysis) {
+        setAnalysis(stored.analysis);
+        setAnalyzing(false);
+        setProgress(null);
+        return cleanup;
+      }
+      if (
+        stored.snapshots.length > 0 &&
+        stored.snapshots.length <= mainTotalPlies + 1 &&
+        stored.depth === depthSetting.depth
+      ) {
+        setAnalysis(null);
+        void runAnalysisRef.current(stored.snapshots);
+        return cleanup;
+      }
+    }
+
+    setAnalysis(null);
+    void runAnalysisRef.current();
+    return cleanup;
+    // Intentionally keyed only on game identity; depth/eco changes must not
+    // restart the running analysis on their own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
+
+  const retryAnalysis = useCallback(() => {
+    const stored = loadStoredAnalysis(session.gameUrl);
+    const canResume =
+      stored &&
+      stored.pgn === session.pgn &&
+      stored.depth === depthSetting.depth &&
+      stored.snapshots.length > 0;
+    void runAnalysis(canResume ? stored.snapshots : undefined);
+  }, [runAnalysis, session.gameUrl, session.pgn, depthSetting.depth]);
 
   const activeTimeline = useMemo<GameTimeline>(() => {
     if (!variation) return timeline;
@@ -616,10 +676,17 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
   return (
     <div className="analysis-page">
       <div className="analysis-topbar">
-        <button type="button" className="btn btn-ghost analysis-back" onClick={onBack}>
-          <ArrowLeftIcon />
-          <span>Back to Review</span>
-        </button>
+        <div className="analysis-topbar-actions">
+          <button type="button" className="btn btn-ghost analysis-back" onClick={onBack}>
+            <ArrowLeftIcon />
+            <span>Back to Review</span>
+          </button>
+          {onAnalyzeAnother && (
+            <button type="button" className="btn btn-ghost analysis-back" onClick={onAnalyzeAnother}>
+              <span>Analyze another game</span>
+            </button>
+          )}
+        </div>
         <div className="analysis-topbar-heading">
           <h1>Game Analysis</h1>
           <span className="analysis-topbar-sub">
@@ -843,7 +910,7 @@ export function AnalysisPage({ session, settings, onBack }: AnalysisPageProps) {
             {error && (
               <div className="analysis-error">
                 <p className="msg msg-error">{error}</p>
-                <button type="button" className="btn btn-green" onClick={() => void runAnalysis()}>Retry analysis</button>
+                <button type="button" className="btn btn-green" onClick={retryAnalysis}>Retry analysis</button>
               </div>
             )}
 

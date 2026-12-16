@@ -1525,6 +1525,7 @@ select option { background: #2b2926; color: var(--text); }
   border: 1px solid #3a3835;
   box-shadow: var(--shadow);
 }
+.analysis-topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .analysis-back { padding: 8px 12px; font-size: 13px; font-weight: 700; }
 .analysis-back svg { width: 16px; height: 16px; display: block; }
 .analysis-topbar-heading { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
