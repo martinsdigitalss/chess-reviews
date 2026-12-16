@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { BOARD_COORDINATE_GUTTER } from '../constants/board';
 
 export interface BoardSize {
   width: number;
@@ -40,9 +41,10 @@ export function useBoardWidth(maxWidth = 600, minWidth = 220): BoardSize {
         const gap = parseFloat(style.columnGap || style.gap || '0') || 0;
         const evalEl = node.querySelector<HTMLElement>('.eval-bar-wrap');
         const evalWidth = evalEl ? evalEl.getBoundingClientRect().width : 0;
-        // clientWidth = content box width (excludes padding/border).
+        // clientWidth = content box width (excludes padding/border). Reserve
+        // the external coordinate gutter as well as the eval bar and gap.
         const containerWidth = node.clientWidth;
-        const available = Math.floor(containerWidth - evalWidth - gap);
+        const available = Math.floor(containerWidth - evalWidth - gap - BOARD_COORDINATE_GUTTER);
         if (available <= 0) return;
 
         // Never exceed what the container can hold, even on very small screens.

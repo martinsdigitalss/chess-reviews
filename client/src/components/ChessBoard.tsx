@@ -2,6 +2,7 @@ import React, { useMemo, type ReactNode } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { AppSettings } from '../types/chess';
 import { BOARD_THEMES, pieceImageUrl } from '../constants/pieces';
+import { BOARD_COORDINATE_GUTTER } from '../constants/board';
 import { BoardCoordinates } from './BoardCoordinates';
 
 type Square = string;
@@ -18,6 +19,8 @@ export interface ChessBoardProps {
   onPieceDrop?: (sourceSquare: Square, targetSquare: Square, piece: Piece) => boolean;
   onSquareClick?: (square: Square) => void;
   draggable?: boolean;
+  /** True while the board input is locked (e.g. an engine review is running). */
+  locked?: boolean;
   animationDuration?: number;
   /** Arrows to draw on the board: [from, to, color?] */
   customArrows?: Array<[Square, Square, string?]>;
@@ -55,6 +58,7 @@ export function ChessBoard({
   onPieceDrop,
   onSquareClick,
   draggable = false,
+  locked = false,
   animationDuration = 200,
   customArrows,
   children,
@@ -73,32 +77,41 @@ export function ChessBoard({
     return merged;
   }, [squareStyles, lastMove]);
 
-  // react-chessboard v4 prop names
+  // react-chessboard v4 prop names. The outer surface reserves left/bottom
+  // gutters; only board-grid contains playable squares and overlays.
   return (
-    <div className="board-surface" style={{ width: boardWidth }}>
-      <Chessboard
-        position={fen}
-        boardOrientation={orientation}
-        boardWidth={boardWidth}
-        arePiecesDraggable={draggable}
-        onPieceDrop={onPieceDrop as any}
-        onSquareClick={onSquareClick as any}
-        customLightSquareStyle={{ backgroundColor: theme.light }}
-        customDarkSquareStyle={{ backgroundColor: theme.dark }}
-        customBoardStyle={{ borderRadius: '8px' }}
-        customSquareStyles={mergedStyles as any}
-        customPieces={customPieces as any}
-        customArrows={customArrows as any}
-        animationDuration={animationDuration}
-        showBoardNotation={false}
-      />
-      <BoardCoordinates
-        boardWidth={boardWidth}
-        orientation={orientation}
-        lightColor={theme.light}
-        darkColor={theme.dark}
-      />
-      {children ? <div className="board-overlay">{children}</div> : null}
+    <div
+      className="board-surface"
+      style={{
+        width: boardWidth + BOARD_COORDINATE_GUTTER,
+        paddingLeft: BOARD_COORDINATE_GUTTER,
+        paddingBottom: BOARD_COORDINATE_GUTTER,
+      }}
+    >
+      <div
+        className={`board-grid ${locked ? 'is-locked' : ''}`}
+        style={{ width: boardWidth, height: boardWidth }}
+        aria-busy={locked || undefined}
+      >
+        <Chessboard
+          position={fen}
+          boardOrientation={orientation}
+          boardWidth={boardWidth}
+          arePiecesDraggable={draggable}
+          onPieceDrop={onPieceDrop as any}
+          onSquareClick={onSquareClick as any}
+          customLightSquareStyle={{ backgroundColor: theme.light }}
+          customDarkSquareStyle={{ backgroundColor: theme.dark }}
+          customBoardStyle={{ borderRadius: '8px' }}
+          customSquareStyles={mergedStyles as any}
+          customPieces={customPieces as any}
+          customArrows={customArrows as any}
+          animationDuration={animationDuration}
+          showBoardNotation={false}
+        />
+        <BoardCoordinates boardWidth={boardWidth} orientation={orientation} />
+        {children ? <div className="board-overlay">{children}</div> : null}
+      </div>
     </div>
   );
 }
